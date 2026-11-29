@@ -1,6 +1,7 @@
 import { pool } from "../../core/db.js";
 import { listStudentScopedPaymentTypes } from "../../services/studentPaymentScopeResolver.js";
 import { listApplicableLatePaymentCharges } from "../../services/latePaymentChargeService.js";
+import { getStudentFeeBalance } from "../../services/studentFeeBalanceService.js";
 
 /**
  * Small schema helper (prevents crashing if courses table columns differ:
@@ -405,6 +406,18 @@ export async function dashboard(req, res) {
     console.error("Error building payment dashboard data:", err);
   }
 
+  let totalOutstanding = Math.max(Number(totalPayable) - Number(totalPaid), 0);
+  let totalCredit = 0;
+  try {
+    const balance = await getStudentFeeBalance({ studentId, publicUser,
+      currentSessionId: currentSession?.id, currentSessionName: currentSession?.name,
+      semesterKey });
+    ({ totalPayable, totalPaid, totalOutstanding, totalCredit,
+      payableBreakdown, paymentsBreakdown, paymentSummaryRows } = balance);
+  } catch (err) {
+    console.error("Error calculating itemised student fee balance:", err);
+  }
+
   res.render("pages/student", {
     title: "Student Dashboard",
     pageTitle: "Dashboard",
@@ -427,6 +440,8 @@ export async function dashboard(req, res) {
     recentAttendance,
     totalPaid,
     totalPayable,
+    totalOutstanding,
+    totalCredit,
     paymentsBreakdown,
     payableBreakdown,
     paymentSummaryRows,
