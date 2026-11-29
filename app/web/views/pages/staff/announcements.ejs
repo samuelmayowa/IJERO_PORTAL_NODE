@@ -14,16 +14,20 @@ const displayStatus=row=>{
   <div class="col-lg-5">
     <div class="card card-outline card-success">
       <div class="card-header"><h3 class="card-title"><%= editRow?'Edit announcement':'New announcement' %></h3></div>
-      <form method="post" action="<%= editRow?`/staff/admissions/announcements/${editRow.id}/update`:'/staff/admissions/announcements' %>">
+      <form method="post" action="<%= editRow?`${basePath}/${editRow.id}/update`:basePath %>">
         <input type="hidden" name="_csrf" value="<%= csrfToken||'' %>">
         <div class="card-body">
           <div class="form-group"><label>Title</label><input name="title" class="form-control" value="<%= editing.title||'' %>" required></div>
           <div class="form-group"><label>Message</label><textarea name="body" class="form-control" rows="5" required><%= editing.body||'' %></textarea></div>
           <div class="form-row">
-            <div class="form-group col-md-6"><label>Audience</label><select name="audience_role" class="form-control"><% [['applicant','Applicants'],['student','Students'],['both','Applicants and students']].forEach(x=>{ %><option value="<%= x[0] %>" <%= editing.audience_role===x[0]?'selected':'' %>><%= x[1] %></option><% }) %></select></div>
+            <div class="form-group col-md-6"><label>Audience</label><% if(lecturerMode){ %><input type="hidden" name="audience_role" value="student"><input class="form-control" value="Students registered for selected course" disabled><% }else{ %><select name="audience_role" class="form-control"><% [['applicant','Applicants'],['student','Students'],['both','Applicants and students']].forEach(x=>{ %><option value="<%= x[0] %>" <%= editing.audience_role===x[0]?'selected':'' %>><%= x[1] %></option><% }) %></select><% } %></div>
             <div class="form-group col-md-6"><label>Priority</label><select name="priority" class="form-control"><% ['NORMAL','IMPORTANT','URGENT'].forEach(x=>{ %><option <%= editing.priority===x?'selected':'' %>><%= x %></option><% }) %></select></div>
           </div>
           <div class="form-group"><label>Session</label><select name="session_id" class="form-control"><option value="">All sessions</option><% sessions.forEach(s=>{ %><option value="<%= s.id %>" <%= Number(editing.session_id)===Number(s.id)?'selected':'' %>><%= s.name %></option><% }) %></select></div>
+          <div class="form-row">
+            <div class="form-group col-md-8"><label>Course <%= lecturerMode?'(required)':'(optional student target)' %></label><select name="course_assignment_id" class="form-control" <%= lecturerMode?'required':'' %>><option value=""><%= lecturerMode?'Select your assigned course':'All courses' %></option><% courseAssignments.forEach(x=>{ %><option value="<%= x.id %>" <%= Number(editing.course_assignment_id)===Number(x.id)?'selected':'' %>><%= x.code %> — <%= x.title %> (<%= x.session_name %>, <%= x.semester %>)</option><% }) %></select></div>
+            <div class="form-group col-md-4"><label>Student level</label><input name="student_level" class="form-control" placeholder="e.g. 300" value="<%= editing.student_level||'' %>"><small class="text-muted">Optional</small></div>
+          </div>
           <div class="form-row">
             <div class="form-group col-md-4"><label>School</label><select name="school_id" class="form-control"><option value="">All</option><% schools.forEach(x=>{ %><option value="<%= x.id %>" <%= Number(editing.school_id)===Number(x.id)?'selected':'' %>><%= x.name %></option><% }) %></select></div>
             <div class="form-group col-md-4"><label>Department</label><select name="department_id" class="form-control"><option value="">All</option><% departments.forEach(x=>{ %><option value="<%= x.id %>" <%= Number(editing.department_id)===Number(x.id)?'selected':'' %>><%= x.name %></option><% }) %></select></div>
@@ -48,11 +52,11 @@ const displayStatus=row=>{
           <div class="list-group-item">
             <div class="d-flex justify-content-between"><strong><%= row.title %></strong><span class="badge badge-<%= visible.tone %>"><%= visible.label %></span></div>
             <p class="mb-2 mt-2"><%= row.body %></p>
-            <small class="text-muted d-block mb-2"><%= row.audience_role %> · <%= row.session_name||'All sessions' %> · <%= row.programme_name||row.department_name||row.school_name||'All areas' %></small>
+            <small class="text-muted d-block mb-2"><%= row.audience_role %> · <%= row.session_name||'All sessions' %> · <%= row.course_name||row.programme_name||row.department_name||row.school_name||'All areas' %><%= row.student_level?` · Level ${row.student_level}`:'' %></small>
             <small class="text-muted"><i class="far fa-clock mr-1"></i><%= displayDate(row.publish_at) %> — <%= displayDate(row.expires_at) %></small>
             <div class="float-right">
-              <a class="btn btn-sm btn-outline-primary" href="/staff/admissions/announcements?edit=<%= row.id %>"><i class="fas fa-edit mr-1"></i>Edit</a>
-              <form class="d-inline" method="post" action="/staff/admissions/announcements/<%= row.id %>/delete" onsubmit="return confirm('Delete this announcement? It will stop showing immediately.');">
+              <a class="btn btn-sm btn-outline-primary" href="<%= basePath %>?edit=<%= row.id %>"><i class="fas fa-edit mr-1"></i>Edit</a>
+              <form class="d-inline" method="post" action="<%= basePath %>/<%= row.id %>/delete" onsubmit="return confirm('Delete this announcement? It will stop showing immediately.');">
                 <input type="hidden" name="_csrf" value="<%= csrfToken||'' %>">
                 <button class="btn btn-sm btn-outline-danger"><i class="fas fa-trash mr-1"></i>Delete</button>
               </form>

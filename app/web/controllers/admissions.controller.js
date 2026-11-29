@@ -25,6 +25,8 @@ import {
 
 const clean = (value) => String(value ?? "").trim();
 const id = (value) => Number.parseInt(value, 10) || 0;
+const announcementBase = req => req.originalUrl.includes("/staff/admissions/announcements")
+  ? "/staff/admissions/announcements" : "/staff/announcements";
 
 function parseCsv(buffer) {
   const text = Buffer.isBuffer(buffer) ? buffer.toString("utf8").replace(/^\uFEFF/, "") : "";
@@ -1939,14 +1941,31 @@ export async function removeTemplate(req, res) {
 export async function announcementsPage(req, res, next) {
   try {
     const opts = await options();
+    const roles = [req.user?.role, ...(req.user?.roles || [])].map(x => clean(x).toLowerCase());
+    const lecturerMode = roles.some(x => ["lecturer","hod"].includes(x)) && !roles.some(x => ["admin","administrator","superadmin","registry","registrar"].includes(x));
+    const basePath = announcementBase(req);
+    const [courseAssignments] = await pool.query(
+      `SELECT ca.id,c.code,c.title,s.name session_name,ca.semester
+         FROM course_assignments ca JOIN courses c ON c.id=ca.course_id
+         JOIN sessions s ON s.id=ca.session_id
+        WHERE (?=0 OR ca.staff_id=?) ORDER BY s.id DESC,c.code`,
+      [lecturerMode ? 1 : 0, req.user?.id || 0],
+    );
     const [rows] = await pool.query(
-      `SELECT pa.*,s.name session_name,sc.name school_name,d.name department_name,p.name programme_name FROM portal_announcements pa LEFT JOIN sessions s ON s.id=pa.session_id LEFT JOIN schools sc ON sc.id=pa.school_id LEFT JOIN departments d ON d.id=pa.department_id LEFT JOIN programmes p ON p.id=pa.programme_id WHERE pa.status<>'ARCHIVED' ORDER BY pa.created_at DESC`,
+      `SELECT pa.*,s.name session_name,sc.name school_name,d.name department_name,p.name programme_name,
+              CONCAT(c.code,' — ',c.title) course_name
+         FROM portal_announcements pa LEFT JOIN sessions s ON s.id=pa.session_id
+         LEFT JOIN schools sc ON sc.id=pa.school_id LEFT JOIN departments d ON d.id=pa.department_id
+         LEFT JOIN programmes p ON p.id=pa.programme_id
+         LEFT JOIN course_assignments ca ON ca.id=pa.course_assignment_id LEFT JOIN courses c ON c.id=ca.course_id
+        WHERE pa.status<>'ARCHIVED' AND (?=0 OR pa.created_by=?) ORDER BY pa.created_at DESC`,
+      [lecturerMode ? 1 : 0, req.user?.id || 0],
     );
     let editRow = null;
     if (id(req.query.edit))
       [[editRow]] = await pool.query(
-        `SELECT * FROM portal_announcements WHERE id=? AND status<>'ARCHIVED'`,
-        [id(req.query.edit)],
+        `SELECT * FROM portal_announcements WHERE id=? AND status<>'ARCHIVED' AND (?=0 OR created_by=?)`,
+        [id(req.query.edit), lecturerMode ? 1 : 0, req.user?.id || 0],
       );
     res.render("pages/staff/announcements", {
       layout: "layouts/adminlte",
@@ -1955,6 +1974,9 @@ export async function announcementsPage(req, res, next) {
       ...opts,
       rows,
       editRow,
+      lecturerMode,
+      basePath,
+      courseAssignments,
     });
   } catch (error) {
     next(error);
@@ -1989,7 +2011,16 @@ async function notifyAnnouncement(announcementId) {
   }
   if (["student", "both"].includes(a.audience_role)) {
     const [students] = await pool.query(
-      `SELECT DISTINCT pu.id public_user_id,pu.username email,NULL application_id FROM public_users pu LEFT JOIN student_profiles sp ON sp.user_id=pu.id WHERE (pu.role='student' OR EXISTS(SELECT 1 FROM portal_user_roles pur WHERE pur.public_user_id=pu.id AND pur.role='student')) AND (? IS NULL OR sp.school_id=?) AND (? IS NULL OR sp.department_id=?) AND (? IS NULL OR sp.programme_id=?)`,
+      `SELECT DISTINCT pu.id public_user_id,pu.username email,NULL application_id
+         FROM public_users pu LEFT JOIN student_profiles sp ON sp.user_id=pu.id
+        WHERE (pu.role='student' OR EXISTS(SELECT 1 FROM portal_user_roles pur WHERE pur.public_user_id=pu.id AND pur.role='student'))
+          AND (? IS NULL OR sp.school_id=?) AND (? IS NULL OR sp.department_id=?)
+          AND (? IS NULL OR sp.programme_id=?) AND (? IS NULL OR sp.level=?)
+          AND (? IS NULL OR EXISTS(SELECT 1 FROM student_course_regs session_reg
+                WHERE session_reg.student_id=pu.id AND session_reg.session_id=? AND session_reg.status='SUBMITTED'))
+          AND (? IS NULL OR EXISTS(SELECT 1 FROM student_course_regs scr JOIN course_assignments ca
+                ON ca.course_id=scr.course_id AND ca.session_id=scr.session_id AND ca.semester=scr.semester
+                WHERE scr.student_id=pu.id AND scr.status='SUBMITTED' AND ca.id=?))`,
       [
         a.school_id,
         a.school_id,
@@ -1997,6 +2028,12 @@ async function notifyAnnouncement(announcementId) {
         a.department_id,
         a.programme_id,
         a.programme_id,
+        a.student_level,
+        a.student_level,
+        a.session_id,
+        a.session_id,
+        a.course_assignment_id,
+        a.course_assignment_id,
       ],
     );
     users.push(...students);
@@ -2014,7 +2051,7 @@ async function notifyAnnouncement(announcementId) {
       type,
       title: a.title,
       message: a.body,
-      actionUrl: "/applicant/announcements",
+      actionUrl: u.application_id ? "/applicant/announcements" : "/student/announcements",
       email: u.email,
     });
     dispatchNotificationEmails(notificationId).catch(() => {});
@@ -2026,7 +2063,9 @@ export async function createAnnouncement(req, res) {
     const title = clean(req.body.title),
       body = clean(req.body.body);
     if (!title || !body) throw new Error("Title and message are required.");
-    const audience = clean(req.body.audience_role);
+    const roles = [req.user?.role, ...(req.user?.roles || [])].map(x => clean(x).toLowerCase());
+    const lecturerMode = roles.some(x => ["lecturer","hod"].includes(x)) && !roles.some(x => ["admin","administrator","superadmin","registry","registrar"].includes(x));
+    const audience = lecturerMode ? "student" : clean(req.body.audience_role);
     if (!["applicant", "student", "both"].includes(audience))
       throw new Error("Invalid audience.");
     const publishAt = clean(req.body.publish_at) || new Date();
@@ -2034,8 +2073,14 @@ export async function createAnnouncement(req, res) {
     if (expiresAt && new Date(expiresAt) <= new Date(publishAt))
       throw new Error("The expiry date and time must be after the publish date and time.");
     const status = req.body.publish_now ? "PUBLISHED" : "DRAFT";
+    const courseAssignmentId = id(req.body.course_assignment_id) || null;
+    if (lecturerMode) {
+      const [[owned]] = await pool.query(`SELECT id,session_id FROM course_assignments WHERE id=? AND staff_id=?`,[courseAssignmentId,req.user?.id||0]);
+      if (!owned) throw new Error("Select one of your assigned courses.");
+      req.body.session_id = owned.session_id;
+    }
     const [result] = await pool.query(
-      `INSERT INTO portal_announcements (title,body,audience_role,session_id,application_form_id,school_id,department_id,programme_id,admission_status,priority,publish_at,expires_at,status,created_by,updated_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO portal_announcements (title,body,audience_role,session_id,application_form_id,school_id,department_id,programme_id,course_assignment_id,student_level,admission_status,priority,publish_at,expires_at,status,created_by,updated_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [
         title,
         body,
@@ -2045,6 +2090,8 @@ export async function createAnnouncement(req, res) {
         id(req.body.school_id) || null,
         id(req.body.department_id) || null,
         id(req.body.programme_id) || null,
+        courseAssignmentId,
+        clean(req.body.student_level) || null,
         clean(req.body.admission_status) || null,
         clean(req.body.priority) || "NORMAL",
         publishAt,
@@ -2065,7 +2112,7 @@ export async function createAnnouncement(req, res) {
   } catch (error) {
     req.flash("error", error.message || "Unable to create announcement.");
   }
-  res.redirect("/staff/admissions/announcements");
+  res.redirect(announcementBase(req));
 }
 
 export async function updateAnnouncement(req, res) {
@@ -2073,7 +2120,10 @@ export async function updateAnnouncement(req, res) {
     const announcementId = id(req.params.id),
       title = clean(req.body.title),
       body = clean(req.body.body),
-      audience = clean(req.body.audience_role);
+      audienceInput = clean(req.body.audience_role);
+    const roles = [req.user?.role, ...(req.user?.roles || [])].map(x => clean(x).toLowerCase());
+    const lecturerMode = roles.some(x => ["lecturer","hod"].includes(x)) && !roles.some(x => ["admin","administrator","superadmin","registry","registrar"].includes(x));
+    const audience = lecturerMode ? "student" : audienceInput;
     if (!title || !body || !["applicant", "student", "both"].includes(audience))
       throw new Error("Title, message and a valid audience are required.");
     const [[before]] = await pool.query(
@@ -2081,13 +2131,20 @@ export async function updateAnnouncement(req, res) {
       [announcementId],
     );
     if (!before) throw new Error("Announcement not found.");
+    if (lecturerMode && Number(before.created_by) !== Number(req.user?.id)) throw new Error("You can only edit announcements you created.");
+    const courseAssignmentId = id(req.body.course_assignment_id) || null;
+    if (lecturerMode) {
+      const [[owned]] = await pool.query(`SELECT id,session_id FROM course_assignments WHERE id=? AND staff_id=?`,[courseAssignmentId,req.user?.id||0]);
+      if (!owned) throw new Error("Select one of your assigned courses.");
+      req.body.session_id = owned.session_id;
+    }
     const publishAt = clean(req.body.publish_at) || new Date();
     const expiresAt = clean(req.body.expires_at) || null;
     if (expiresAt && new Date(expiresAt) <= new Date(publishAt))
       throw new Error("The expiry date and time must be after the publish date and time.");
     const status = req.body.publish_now ? "PUBLISHED" : "DRAFT";
     await pool.query(
-      `UPDATE portal_announcements SET title=?,body=?,audience_role=?,session_id=?,application_form_id=?,school_id=?,department_id=?,programme_id=?,admission_status=?,priority=?,publish_at=?,expires_at=?,status=?,updated_by=? WHERE id=?`,
+      `UPDATE portal_announcements SET title=?,body=?,audience_role=?,session_id=?,application_form_id=?,school_id=?,department_id=?,programme_id=?,course_assignment_id=?,student_level=?,admission_status=?,priority=?,publish_at=?,expires_at=?,status=?,updated_by=? WHERE id=?`,
       [
         title,
         body,
@@ -2097,6 +2154,8 @@ export async function updateAnnouncement(req, res) {
         id(req.body.school_id) || null,
         id(req.body.department_id) || null,
         id(req.body.programme_id) || null,
+        courseAssignmentId,
+        clean(req.body.student_level) || null,
         clean(req.body.admission_status) || null,
         clean(req.body.priority) || "NORMAL",
         publishAt,
@@ -2119,7 +2178,7 @@ export async function updateAnnouncement(req, res) {
   } catch (error) {
     req.flash("error", error.message || "Unable to update announcement.");
   }
-  res.redirect("/staff/admissions/announcements");
+  res.redirect(announcementBase(req));
 }
 
 export async function deleteAnnouncement(req, res) {
@@ -2130,6 +2189,9 @@ export async function deleteAnnouncement(req, res) {
       [announcementId],
     );
     if (!before) throw new Error("Announcement not found.");
+    const roles = [req.user?.role, ...(req.user?.roles || [])].map(x => clean(x).toLowerCase());
+    const lecturerMode = roles.some(x => ["lecturer","hod"].includes(x)) && !roles.some(x => ["admin","administrator","superadmin","registry","registrar"].includes(x));
+    if (lecturerMode && Number(before.created_by) !== Number(req.user?.id)) throw new Error("You can only delete announcements you created.");
     await pool.query(
       `UPDATE portal_announcements SET status='ARCHIVED',updated_by=? WHERE id=?`,
       [req.user?.id || null, announcementId],
@@ -2145,7 +2207,7 @@ export async function deleteAnnouncement(req, res) {
   } catch (error) {
     req.flash("error", error.message || "Unable to delete announcement.");
   }
-  res.redirect("/staff/admissions/announcements");
+  res.redirect(announcementBase(req));
 }
 
 export async function notificationDeliveriesPage(req, res, next) {

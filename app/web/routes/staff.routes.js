@@ -65,6 +65,10 @@ const admissionRoles = requireRole(
   "registry", "registrary", "registrar",
   "admission officer", "admissions officer", "admission",
 );
+const announcementRoles = requireRole(
+  "admin", "administrator", "superadmin", "registry", "registrary", "registrar",
+  "admission officer", "admissions officer", "admission", "lecturer", "hod",
+);
 const programmeManagementRoles = requireRole(
   "admin", "administrator", "superadmin",
   "registry", "registrary", "registrar",
@@ -157,6 +161,10 @@ router.get("/admissions/announcements", admissionRoles, admissionsCtrl.announcem
 router.post("/admissions/announcements", admissionRoles, admissionsCtrl.createAnnouncement);
 router.post("/admissions/announcements/:id/update", admissionRoles, admissionsCtrl.updateAnnouncement);
 router.post("/admissions/announcements/:id/delete", admissionRoles, admissionsCtrl.deleteAnnouncement);
+router.get("/announcements", announcementRoles, admissionsCtrl.announcementsPage);
+router.post("/announcements", announcementRoles, admissionsCtrl.createAnnouncement);
+router.post("/announcements/:id/update", announcementRoles, admissionsCtrl.updateAnnouncement);
+router.post("/announcements/:id/delete", announcementRoles, admissionsCtrl.deleteAnnouncement);
 router.get("/admissions/notifications", admissionRoles, admissionsCtrl.notificationDeliveriesPage);
 router.post("/admissions/notifications/:id/resend", admissionRoles, admissionsCtrl.resendNotification);
 

@@ -886,7 +886,7 @@ export async function studentDashboard(req, res) {
   let dashboardAnnouncements = [];
   try {
     const [[profile]] = await pool.query(
-      `SELECT school_id, department_id, programme_id FROM student_profiles WHERE user_id=? LIMIT 1`,
+      `SELECT school_id, department_id, programme_id, level FROM student_profiles WHERE user_id=? LIMIT 1`,
       [studentId],
     );
     [dashboardAnnouncements] = await pool.query(
@@ -903,9 +903,15 @@ export async function studentDashboard(req, res) {
           AND (pa.school_id IS NULL OR pa.school_id=?)
           AND (pa.department_id IS NULL OR pa.department_id=?)
           AND (pa.programme_id IS NULL OR pa.programme_id=?)
+          AND (pa.student_level IS NULL OR pa.student_level=?)
+          AND (pa.course_assignment_id IS NULL OR EXISTS (
+            SELECT 1 FROM student_course_regs scr JOIN course_assignments ca
+              ON ca.course_id=scr.course_id AND ca.session_id=scr.session_id AND ca.semester=scr.semester
+            WHERE scr.student_id=? AND scr.status='SUBMITTED' AND ca.id=pa.course_assignment_id
+          ))
         ORDER BY FIELD(pa.priority,'URGENT','IMPORTANT','NORMAL'),pa.publish_at DESC
         LIMIT 10`,
-      [studentId,currentSession?.id||0,profile?.school_id||0,profile?.department_id||0,profile?.programme_id||0],
+      [studentId,currentSession?.id||0,profile?.school_id||0,profile?.department_id||0,profile?.programme_id||0,profile?.level||'',studentId],
     );
   } catch (err) {
     console.error("Error loading student dashboard announcements:", err);
