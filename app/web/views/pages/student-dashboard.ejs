@@ -123,6 +123,8 @@ if (avatarSource) {
   .fee-breakdown-summary>div{background:#f7f8fa;border:1px solid #e3e6ea;border-radius:.45rem;padding:.65rem;text-align:center;}
   .fee-breakdown-summary strong{display:block;color:#7a1f3d;font-size:1.05rem;}
   .fee-breakdown-table td,.fee-breakdown-table th{vertical-align:middle;}
+  .fee-installment-actions{display:flex;justify-content:flex-end;gap:.35rem;flex-wrap:wrap;min-width:180px;}
+  .fee-installment-actions .btn.disabled{background:#e1e4e8!important;border-color:#d4d8dc!important;color:#7b8187!important;opacity:1;cursor:not-allowed;box-shadow:none;}
   @media(max-width:575.98px){.fee-breakdown-summary{grid-template-columns:1fr}.payment-summary-box>.inner{padding-right:70px!important;}}
   @media (min-width: 992px) {
     .payments-compact { margin-top:.75rem; }
@@ -217,7 +219,16 @@ if (avatarSource) {
             <table class="table table-striped fee-breakdown-table mb-0">
               <thead class="thead-light"><tr><th>Payment Type</th><th class="text-right">Payable</th><th class="text-right">Paid</th><th class="text-right">Outstanding</th><th class="text-right">Action</th></tr></thead>
               <tbody>
-                <% feeRows.forEach(function(row) { const rowOutstanding=Number(row.outstanding || 0); %>
+                <% feeRows.forEach(function(row) {
+                  const rowOutstanding=Number(row.outstanding || 0);
+                  const rowPayable=Number(row.amount || 0);
+                  const rowPaid=Number(row.paid || 0);
+                  const isSchoolFee=/school fee|school fees|student school fee|tuition fee/i.test(`${row.name || ''} ${row.purpose || ''}`) && !row.is_late_payment_charge;
+                  const firstInstallment=Math.ceil(rowPayable * 0.6 * 100) / 100;
+                  const secondInstallment=Math.max(rowPayable-firstInstallment,0);
+                  const firstInstallmentDue=Math.max(firstInstallment-rowPaid,0);
+                  const firstInstallmentPaid=rowPayable>0 && rowPaid>=firstInstallment;
+                %>
                   <tr>
                     <td>
                       <strong><%= row.name || row.purpose || 'Payment Type' %></strong>
@@ -228,7 +239,20 @@ if (avatarSource) {
                     <td class="text-right text-success text-nowrap">₦<%= Number(row.paid || 0).toLocaleString() %></td>
                     <td class="text-right font-weight-bold text-nowrap <%= rowOutstanding > 0 ? 'text-danger' : 'text-success' %>">₦<%= rowOutstanding.toLocaleString() %></td>
                     <td class="text-right text-nowrap">
-                      <% if (rowOutstanding > 0 && Number(row.payment_type_id || 0) > 0) { %>
+                      <% if (isSchoolFee && rowOutstanding > 0 && Number(row.payment_type_id || 0) > 0) { %>
+                        <div class="fee-installment-actions">
+                          <% if (firstInstallmentPaid) { %>
+                            <span class="btn btn-sm disabled" title="The 60% school-fee threshold has already been paid">60% Paid</span>
+                          <% } else { %>
+                            <a class="btn btn-sm btn-success" href="/payment?from=student-dashboard&payment_type_id=<%= encodeURIComponent(row.payment_type_id) %>&dashboard_amount=<%= encodeURIComponent(firstInstallmentDue) %>&dashboard_bucket=60">Pay 60% · ₦<%= firstInstallmentDue.toLocaleString() %></a>
+                          <% } %>
+                          <% if (firstInstallmentPaid) { %>
+                            <a class="btn btn-sm btn-primary" href="/payment?from=student-dashboard&payment_type_id=<%= encodeURIComponent(row.payment_type_id) %>&dashboard_amount=<%= encodeURIComponent(rowOutstanding) %>&dashboard_bucket=40">Pay 40% · ₦<%= rowOutstanding.toLocaleString() %></a>
+                          <% } else { %>
+                            <span class="btn btn-sm disabled" title="Complete the 60% instalment first">Pay 40% · ₦<%= secondInstallment.toLocaleString() %></span>
+                          <% } %>
+                        </div>
+                      <% } else if (rowOutstanding > 0 && Number(row.payment_type_id || 0) > 0) { %>
                         <a class="btn btn-sm btn-success" href="/payment?from=student-dashboard&payment_type_id=<%= encodeURIComponent(row.payment_type_id) %>&dashboard_amount=<%= encodeURIComponent(rowOutstanding) %>&dashboard_bucket=ITEM">Pay Now</a>
                       <% } else if (rowOutstanding <= 0) { %>
                         <span class="badge badge-success px-2 py-2">Paid</span>

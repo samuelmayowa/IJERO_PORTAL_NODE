@@ -6,7 +6,7 @@ const money = (value) => Math.round((Number(value || 0) + Number.EPSILON) * 100)
 
 function categoryFor(name, purpose) {
   const text = `${name || ""} ${purpose || ""}`.toLowerCase();
-  if (/application|admission|utme|form/.test(text)) return "application";
+  if (/\b(?:application|admission|utme|form)\b/.test(text)) return "application";
   if (text.includes("faculty")) return "faculty";
   return "school";
 }

@@ -247,10 +247,7 @@ export async function dashboard(req, res) {
       const categorizePayment = (name, purpose) => {
         const txt = `${name || ""} ${purpose || ""}`.toLowerCase();
         if (
-          txt.includes("application") ||
-          txt.includes("admission") ||
-          txt.includes("utme") ||
-          txt.includes("form")
+          /\b(?:application|admission|utme|form)\b/.test(txt)
         ) {
           return "application";
         }
