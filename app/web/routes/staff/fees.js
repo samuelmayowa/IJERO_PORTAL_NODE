@@ -36,7 +36,10 @@ import { requireRole } from "../../../core/session.js";
 const r = Router();
 const adminOnly = requireRole("admin", "superadmin", "administrator");
 const financeRoles = requireRole(
-  "admin", "superadmin", "administrator", "registry", "bursary",
+  "admin", "superadmin", "administrator", "registry", "bursary", "bursar",
+);
+const feeManagementRoles = requireRole(
+  "admin", "superadmin", "administrator", "bursary", "bursar",
 );
 const balanceReportRoles = requireRole("admin", "superadmin", "administrator", "bursary", "bursar");
 const admissionRoles = requireRole(
@@ -73,10 +76,10 @@ r.use((req, res, next) => {
 
 // Payment Types
 r.get("/payment-types", financeRoles, pt.index);
-r.get("/payment-types/add", adminOnly, pt.addForm);
-r.post("/payment-types/add", adminOnly, pt.create);
-r.get("/payment-types/:id/edit", adminOnly, pt.editForm);
-r.post("/payment-types/:id/edit", adminOnly, pt.update);
+r.get("/payment-types/add", feeManagementRoles, pt.addForm);
+r.post("/payment-types/add", feeManagementRoles, pt.create);
+r.get("/payment-types/:id/edit", feeManagementRoles, pt.editForm);
+r.post("/payment-types/:id/edit", feeManagementRoles, pt.update);
 
 // Admin – All / General Payment
 r.get("/payments", financeRoles, gp.index);

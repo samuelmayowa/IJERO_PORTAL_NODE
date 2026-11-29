@@ -3,6 +3,11 @@
   <div class="container-fluid">
     <h4 class="mb-3">Payment Types</h4>
 
+    <div class="alert alert-info">
+      <i class="fas fa-info-circle mr-1"></i>
+      Create or edit fees such as Faculty Due, Internet Fee and Medical Fee here. Each payment type can have its own name, amount, active status and student scope.
+    </div>
+
     <% if (messages && messages.error) { %>
       <div class="alert alert-danger"><i class="fas fa-exclamation-triangle mr-1"></i><%= messages.error %></div>
     <% } %>
