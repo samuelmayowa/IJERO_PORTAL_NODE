@@ -269,7 +269,7 @@
             <span>Amount Still Required</span>
             <span style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end;">
               <span class="amount" id="cr-payment-shortfall">₦0</span>
-              <a href="/student/fees/school" class="btn btn-sm btn-success" id="cr-payment-link"><i class="fa fa-credit-card"></i> Pay Now</a>
+              <a href="/payment" class="btn btn-sm btn-success" id="cr-payment-link"><i class="fa fa-credit-card"></i> Pay Now</a>
             </span>
           </div>
         </div>
@@ -381,7 +381,18 @@
       document.getElementById('cr-payment-required').textContent = formatNaira(requirement.requiredAmount);
       document.getElementById('cr-payment-shortfall').textContent = formatNaira(requirement.shortfall);
       document.getElementById('cr-payment-summary').style.display = configured ? 'block' : 'none';
-      document.getElementById('cr-payment-link').style.display = configured ? 'inline-block' : 'none';
+      const paymentLink = document.getElementById('cr-payment-link');
+      const canPay = configured && Number(requirement.paymentTypeId || 0) > 0 && Number(requirement.shortfall || 0) > 0;
+      paymentLink.style.display = canPay ? 'inline-block' : 'none';
+      if (canPay) {
+        const params = new URLSearchParams({
+          from: 'student-dashboard',
+          payment_type_id: String(requirement.paymentTypeId),
+          dashboard_amount: String(requirement.shortfall),
+          dashboard_bucket: requirement.semester === 'FIRST' ? '60' : 'COURSE_REGISTRATION',
+        });
+        paymentLink.href = `/payment?${params.toString()}`;
+      }
       $('#crPaymentRequiredModal').modal('show');
       return true;
     }

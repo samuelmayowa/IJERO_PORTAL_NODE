@@ -32,6 +32,7 @@ async function getCourseRegistrationPaymentGate(student, sessionId, semester) {
   const totalPaid = money(schoolFeeRows.reduce((sum, row) => sum + money(row.paid), 0));
   const requiredPercent = String(semester).toUpperCase() === 'FIRST' ? 0.6 : 1;
   const requiredAmount = money(Math.ceil(totalSchoolFee * requiredPercent * 100) / 100);
+  const primarySchoolFee = schoolFeeRows.length === 1 ? schoolFeeRows[0] : null;
 
   return {
     configured: totalSchoolFee > 0,
@@ -43,6 +44,7 @@ async function getCourseRegistrationPaymentGate(student, sessionId, semester) {
     requiredPercent,
     requiredAmount,
     shortfall: money(Math.max(requiredAmount - totalPaid, 0)),
+    paymentTypeId: Number(primarySchoolFee?.payment_type_id || 0) || null,
   };
 }
 
