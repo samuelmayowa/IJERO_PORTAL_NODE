@@ -1940,12 +1940,12 @@ export async function announcementsPage(req, res, next) {
   try {
     const opts = await options();
     const [rows] = await pool.query(
-      `SELECT pa.*,s.name session_name,sc.name school_name,d.name department_name,p.name programme_name FROM portal_announcements pa LEFT JOIN sessions s ON s.id=pa.session_id LEFT JOIN schools sc ON sc.id=pa.school_id LEFT JOIN departments d ON d.id=pa.department_id LEFT JOIN programmes p ON p.id=pa.programme_id ORDER BY pa.created_at DESC`,
+      `SELECT pa.*,s.name session_name,sc.name school_name,d.name department_name,p.name programme_name FROM portal_announcements pa LEFT JOIN sessions s ON s.id=pa.session_id LEFT JOIN schools sc ON sc.id=pa.school_id LEFT JOIN departments d ON d.id=pa.department_id LEFT JOIN programmes p ON p.id=pa.programme_id WHERE pa.status<>'ARCHIVED' ORDER BY pa.created_at DESC`,
     );
     let editRow = null;
     if (id(req.query.edit))
       [[editRow]] = await pool.query(
-        `SELECT * FROM portal_announcements WHERE id=?`,
+        `SELECT * FROM portal_announcements WHERE id=? AND status<>'ARCHIVED'`,
         [id(req.query.edit)],
       );
     res.render("pages/staff/announcements", {
@@ -2030,6 +2030,9 @@ export async function createAnnouncement(req, res) {
     if (!["applicant", "student", "both"].includes(audience))
       throw new Error("Invalid audience.");
     const publishAt = clean(req.body.publish_at) || new Date();
+    const expiresAt = clean(req.body.expires_at) || null;
+    if (expiresAt && new Date(expiresAt) <= new Date(publishAt))
+      throw new Error("The expiry date and time must be after the publish date and time.");
     const status = req.body.publish_now ? "PUBLISHED" : "DRAFT";
     const [result] = await pool.query(
       `INSERT INTO portal_announcements (title,body,audience_role,session_id,application_form_id,school_id,department_id,programme_id,admission_status,priority,publish_at,expires_at,status,created_by,updated_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -2045,7 +2048,7 @@ export async function createAnnouncement(req, res) {
         clean(req.body.admission_status) || null,
         clean(req.body.priority) || "NORMAL",
         publishAt,
-        clean(req.body.expires_at) || null,
+        expiresAt,
         status,
         req.user?.id || null,
         req.user?.id || null,
@@ -2078,6 +2081,10 @@ export async function updateAnnouncement(req, res) {
       [announcementId],
     );
     if (!before) throw new Error("Announcement not found.");
+    const publishAt = clean(req.body.publish_at) || new Date();
+    const expiresAt = clean(req.body.expires_at) || null;
+    if (expiresAt && new Date(expiresAt) <= new Date(publishAt))
+      throw new Error("The expiry date and time must be after the publish date and time.");
     const status = req.body.publish_now ? "PUBLISHED" : "DRAFT";
     await pool.query(
       `UPDATE portal_announcements SET title=?,body=?,audience_role=?,session_id=?,application_form_id=?,school_id=?,department_id=?,programme_id=?,admission_status=?,priority=?,publish_at=?,expires_at=?,status=?,updated_by=? WHERE id=?`,
@@ -2092,8 +2099,8 @@ export async function updateAnnouncement(req, res) {
         id(req.body.programme_id) || null,
         clean(req.body.admission_status) || null,
         clean(req.body.priority) || "NORMAL",
-        clean(req.body.publish_at) || new Date(),
-        clean(req.body.expires_at) || null,
+        publishAt,
+        expiresAt,
         status,
         req.user?.id || null,
         announcementId,
@@ -2111,6 +2118,32 @@ export async function updateAnnouncement(req, res) {
     req.flash("success", "Announcement updated.");
   } catch (error) {
     req.flash("error", error.message || "Unable to update announcement.");
+  }
+  res.redirect("/staff/admissions/announcements");
+}
+
+export async function deleteAnnouncement(req, res) {
+  try {
+    const announcementId = id(req.params.id);
+    const [[before]] = await pool.query(
+      `SELECT * FROM portal_announcements WHERE id=?`,
+      [announcementId],
+    );
+    if (!before) throw new Error("Announcement not found.");
+    await pool.query(
+      `UPDATE portal_announcements SET status='ARCHIVED',updated_by=? WHERE id=?`,
+      [req.user?.id || null, announcementId],
+    );
+    await writeAudit(null, req, {
+      action: "ANNOUNCEMENT_DELETED",
+      entityType: "portal_announcement",
+      entityId: announcementId,
+      oldValues: before,
+      newValues: { status: "ARCHIVED", removedFromPortal: true },
+    });
+    req.flash("success", "Announcement deleted and removed from the portal.");
+  } catch (error) {
+    req.flash("error", error.message || "Unable to delete announcement.");
   }
   res.redirect("/staff/admissions/announcements");
 }

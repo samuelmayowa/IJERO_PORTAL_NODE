@@ -156,6 +156,7 @@ router.get("/admissions/documents/:id/sample.pdf", admissionRoles, admissionsCtr
 router.get("/admissions/announcements", admissionRoles, admissionsCtrl.announcementsPage);
 router.post("/admissions/announcements", admissionRoles, admissionsCtrl.createAnnouncement);
 router.post("/admissions/announcements/:id/update", admissionRoles, admissionsCtrl.updateAnnouncement);
+router.post("/admissions/announcements/:id/delete", admissionRoles, admissionsCtrl.deleteAnnouncement);
 router.get("/admissions/notifications", admissionRoles, admissionsCtrl.notificationDeliveriesPage);
 router.post("/admissions/notifications/:id/resend", admissionRoles, admissionsCtrl.resendNotification);
 
