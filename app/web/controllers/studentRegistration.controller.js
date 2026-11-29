@@ -302,6 +302,23 @@ export async function apiListApplicableCourses(req, res) {
         message: 'Your current academic level is not configured. Please contact Registry.' });
     }
 
+    // A student's profile holds only their current level. When they revisit an
+    // earlier session, use the level recorded by that session's registered
+    // courses so the historical courses can be identified correctly.
+    const [[historicalRegistration]] = await pool.query(
+      `SELECT c.level,COUNT(*) registration_count
+         FROM student_course_regs scr
+         JOIN courses c ON c.id=scr.course_id
+        WHERE scr.student_id=? AND scr.session_id=?
+          AND UPPER(TRIM(scr.semester))=?
+          AND NULLIF(TRIM(c.level),'') IS NOT NULL
+        GROUP BY UPPER(REPLACE(TRIM(c.level),' ','')),c.level
+        ORDER BY registration_count DESC,MAX(scr.id) DESC
+        LIMIT 1`,
+      [student.id, sessionId, semester],
+    );
+    const applicableLevel = normalizeAcademicLevel(historicalRegistration?.level) || context.level;
+
     const scope = [];
     const scopeParams = [];
     if (context.programmeId) {
@@ -346,10 +363,15 @@ export async function apiListApplicableCourses(req, res) {
           AND UPPER(REPLACE(TRIM(c.level),' ',''))=?
           AND (${scope.join(' OR ')})
         ORDER BY c.code`,
-      [student.id, sessionId, semester, sessionId, semester, semester, context.level, ...scopeParams],
+      [student.id, sessionId, semester, sessionId, semester, semester, applicableLevel, ...scopeParams],
     );
     const summary = await getRegistrationSummary(student.id, sessionId, semester);
-    return res.json({ ok: true, items: courses, isLocked: summary.isLocked, context });
+    return res.json({
+      ok: true,
+      items: courses,
+      isLocked: summary.isLocked,
+      context: { ...context, level: applicableLevel },
+    });
   } catch (err) {
     console.error('apiListApplicableCourses error:', err);
     return res.status(500).json({ ok: false, message: 'Error loading applicable courses.' });
