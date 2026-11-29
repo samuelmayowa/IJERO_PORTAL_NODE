@@ -1,0 +1,29 @@
+<section class="content-header"><div class="container-fluid"><div class="row mb-2">
+  <div class="col-sm-7"><h1>Course Attendance</h1></div><div class="col-sm-5 text-sm-right"><a href="/staff/lecture-time" class="btn btn-outline-secondary btn-sm">Manage Lecture Times</a></div>
+</div></div></section>
+<section class="content"><div class="container-fluid">
+  <% if (messages?.success) { %><div class="alert alert-success"><%= messages.success %></div><% } %>
+  <% if (messages?.error) { %><div class="alert alert-danger"><%= messages.error %></div><% } %>
+  <div class="card card-outline card-primary"><div class="card-header"><h3 class="card-title">Choose an assigned course</h3></div><div class="card-body">
+    <form method="get" class="form-row align-items-end"><div class="form-group col-md-9"><label>Scheduled lecture</label><select name="lecture_id" class="form-control" required><option value="">Select a scheduled lecture</option>
+      <% assignments.filter(a=>a.lecture_time_id).forEach(a=>{ %><option value="<%= a.lecture_time_id %>" <%= lecture&&Number(lecture.id)===Number(a.lecture_time_id)?'selected':'' %>><%= a.code %> — <%= a.title %> | <%= a.session_name %> <%= a.semester %> | <%= a.lecture_date?new Date(a.lecture_date).toLocaleDateString('en-GB'):'' %> <%= String(a.start_time||'').slice(0,5) %></option><% }) %>
+    </select></div><div class="form-group col-md-3"><button class="btn btn-primary btn-block">Load Student List</button></div></form>
+  </div></div>
+  <div class="card card-outline card-secondary collapsed-card"><div class="card-header"><h3 class="card-title">No timetable yet? Create attendance session</h3><div class="card-tools"><button type="button" class="btn btn-tool" data-card-widget="collapse"><i class="fas fa-plus"></i></button></div></div><div class="card-body">
+    <form method="post" action="/staff/student-attendance/course/session" class="form-row"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="form-group col-md-5"><label>Assigned course</label><select name="assignment_id" class="form-control" required><option value="">Select course</option><% assignments.forEach(a=>{ %><option value="<%= a.id %>"><%= a.code %> — <%= a.title %> (<%= a.session_name %>, <%= a.semester %>)</option><% }) %></select></div>
+      <div class="form-group col-md-2"><label>Date</label><input type="date" name="lecture_date" class="form-control" required></div><div class="form-group col-md-2"><label>Starts</label><input type="time" name="start_time" class="form-control" required></div><div class="form-group col-md-2"><label>Ends</label><input type="time" name="end_time" class="form-control" required></div>
+      <div class="form-group col-md-5"><label>Venue</label><select name="venue" class="form-control" required><option value="">Select venue</option><% venues.forEach(v=>{ %><option value="<%= v.name %>"><%= v.name %></option><% }) %></select></div><div class="form-group col-md-3 d-flex align-items-end"><button class="btn btn-secondary btn-block">Create / Update Session</button></div>
+    </form></div></div>
+  <% if (lecture) { %><div class="card card-primary"><div class="card-header"><h3 class="card-title"><%= lecture.course_code %> — <%= lecture.course_title %></h3></div>
+    <form method="post" action="/staff/student-attendance/course/save"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="lecture_time_id" value="<%= lecture.id %>"><div class="card-body p-0">
+      <div class="p-3 border-bottom"><strong><%= new Date(lecture.lecture_date).toLocaleDateString('en-GB') %></strong>, <%= String(lecture.start_time).slice(0,5) %>–<%= String(lecture.end_time).slice(0,5) %> at <%= lecture.venue %>. Students who have not checked in are shown as Absent until you save.</div>
+      <div class="table-responsive"><table class="table table-striped mb-0"><thead><tr><th>#</th><th>Matric Number</th><th>Student</th><th style="min-width:180px">Status</th><th>Source</th></tr></thead><tbody>
+      <% students.forEach((student,index)=>{ %><tr><td><%= index+1 %></td><td><%= student.matric_number||'—' %></td><td><%= student.student_name %></td><td><select class="form-control form-control-sm attendance-status" name="status[<%= student.student_id %>]">
+        <% ['PRESENT','LATE','ABSENT','EXCUSED'].forEach(status=>{ %><option value="<%= status %>" <%= student.attendance_status===status?'selected':'' %>><%= status.charAt(0)+status.slice(1).toLowerCase() %></option><% }) %>
+      </select></td><td><%= student.mark_source==='STUDENT'?'Student GPS check-in':(student.mark_source==='LECTURER'?'Lecturer':'Not marked') %></td></tr><% }) %>
+      <% if(!students.length){ %><tr><td colspan="5" class="text-center text-muted py-4">No submitted course registrations were found.</td></tr><% } %></tbody></table></div></div>
+      <div class="card-footer"><button type="button" class="btn btn-outline-success btn-sm mr-2" id="allPresent">Mark all present</button><button type="button" class="btn btn-outline-danger btn-sm mr-2" id="allAbsent">Mark all absent</button><button class="btn btn-primary float-right" <%= students.length?'':'disabled' %>>Save Attendance</button></div>
+    </form></div><% } %>
+</div></section>
+<script>document.getElementById('allPresent')?.addEventListener('click',()=>document.querySelectorAll('.attendance-status').forEach(s=>s.value='PRESENT'));document.getElementById('allAbsent')?.addEventListener('click',()=>document.querySelectorAll('.attendance-status').forEach(s=>s.value='ABSENT'));</script>

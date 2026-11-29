@@ -297,6 +297,8 @@ export async function submitStudentAttendance(req, res) {
       VALUES (?, ?, ?, ?, ?, ?, ?, 'PRESENT', NOW(), ?, ?)
       ON DUPLICATE KEY UPDATE
         status     = VALUES(status),
+        marked_by_staff_id = NULL,
+        mark_source = 'STUDENT',
         check_in_at = VALUES(check_in_at),
         latitude   = VALUES(latitude),
         longitude  = VALUES(longitude)

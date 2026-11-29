@@ -82,7 +82,7 @@
             <select class="form-control" name="status">
               <option value="all"     <%= filters.status==='all' ? 'selected' : '' %>>All</option>
               <option value="PRESENT" <%= filters.status==='PRESENT' ? 'selected' : '' %>>Present</option>
-              <option value="ON_LEAVE"<%= filters.status==='ON_LEAVE' ? 'selected' : '' %>>On Leave</option>
+              <option value="EXCUSED" <%= filters.status==='EXCUSED' ? 'selected' : '' %>>Excused</option>
               <option value="ABSENT"  <%= filters.status==='ABSENT' ? 'selected' : '' %>>Absent</option>
             </select>
           </div>
@@ -131,7 +131,7 @@
         <div class="small-box bg-warning">
           <div class="inner">
             <h3 id="sumOnLeave">0</h3>
-            <p>On Leave</p>
+            <p>Excused</p>
           </div>
         </div>
       </div>

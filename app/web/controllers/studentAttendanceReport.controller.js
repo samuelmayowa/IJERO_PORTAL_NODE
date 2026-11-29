@@ -52,11 +52,11 @@ function buildWhereClause(req) {
 
   // Date range
   if (q.from_date) {
-    where.push('sar.attendance_date >= ?');
+    where.push('DATE(sar.check_in_at) >= ?');
     params.push(q.from_date);
   }
   if (q.to_date) {
-    where.push('sar.attendance_date <= ?');
+    where.push('DATE(sar.check_in_at) <= ?');
     params.push(q.to_date);
   }
 
@@ -96,7 +96,7 @@ function buildWhereClause(req) {
   if (q.search) {
     const like = `%${q.search.trim()}%`;
     where.push(
-      '(pu.matric_num LIKE ? OR pu.username LIKE ? OR pu.first_name LIKE ? OR pu.last_name LIKE ?)'
+      '(pu.matric_number LIKE ? OR pu.username LIKE ? OR pu.first_name LIKE ? OR pu.last_name LIKE ?)'
     );
     params.push(like, like, like, like);
   }
@@ -117,7 +117,7 @@ function buildWhereClause(req) {
 
   // Lecturer: only attendance for courses assigned to them
   if (activeRole === 'lecturer') {
-    const staffId = staffProfile.id || req.session.staffId || null;
+    const staffId = staffProfile.id || req.session.staffId || sessionUser.id || null;
     if (staffId) {
       // course_assignments aliased as ca in the main query
       where.push('ca.staff_id = ?');
@@ -209,12 +209,12 @@ export async function fetchData(req, res) {
     const rowsSql = `
       SELECT
         sar.id,
-        sar.attendance_date,
-        sar.check_in_time,
+        DATE(sar.check_in_at) AS attendance_date,
+        TIME(sar.check_in_at) AS check_in_time,
         sar.status,
         sar.session_id,
         sar.semester,
-        pu.matric_num,
+        pu.matric_number AS matric_num,
         CONCAT(pu.first_name, ' ', pu.last_name) AS student_name,
         s.name AS session_name,
         sc.name AS school_name,
@@ -224,7 +224,7 @@ export async function fetchData(req, res) {
         lt.venue
       ${BASE_FROM}
       ${whereSql}
-      ORDER BY sar.attendance_date DESC, sar.check_in_time DESC
+      ORDER BY sar.check_in_at DESC
       LIMIT ? OFFSET ?
     `;
     const [rows] = await pool.query(rowsSql, [...params, pageSize, offset]);
@@ -233,7 +233,7 @@ export async function fetchData(req, res) {
       SELECT
         COUNT(*) AS total,
         SUM(CASE WHEN sar.status = 'PRESENT' THEN 1 ELSE 0 END) AS present_count,
-        SUM(CASE WHEN sar.status = 'ON_LEAVE' THEN 1 ELSE 0 END) AS on_leave_count,
+        SUM(CASE WHEN sar.status = 'EXCUSED' THEN 1 ELSE 0 END) AS on_leave_count,
         SUM(CASE WHEN sar.status = 'ABSENT' THEN 1 ELSE 0 END) AS absent_count
       ${BASE_FROM}
       ${whereSql}
@@ -282,12 +282,12 @@ async function runQueryForExport(req) {
 
   const sql = `
     SELECT
-      sar.attendance_date,
-      sar.check_in_time,
+      DATE(sar.check_in_at) AS attendance_date,
+      TIME(sar.check_in_at) AS check_in_time,
       sar.status,
       sar.session_id,
       sar.semester,
-      pu.matric_num,
+      pu.matric_number AS matric_num,
       CONCAT(pu.first_name, ' ', pu.last_name) AS student_name,
       s.name AS session_name,
       sc.name AS school_name,
@@ -297,7 +297,7 @@ async function runQueryForExport(req) {
       lt.venue
     ${BASE_FROM}
     ${whereSql}
-    ORDER BY sar.attendance_date DESC, sar.check_in_time DESC
+    ORDER BY sar.check_in_at DESC
     LIMIT 50000
   `;
 

@@ -39,10 +39,14 @@
       </ul>
     </li>
 
-    <li class="nav-item has-treeview">
-      <a href="#" class="nav-link">
+    <li class="nav-item has-treeview <%= currentPath.startsWith('/staff/student-attendance') ? 'menu-open' : '' %>">
+      <a href="#" class="nav-link <%= currentPath.startsWith('/staff/student-attendance') ? 'active' : '' %>">
         <i class="nav-icon fas fa-hourglass-half"></i><p>Student Attendance<i class="right fas fa-angle-left"></i></p>
       </a>
+      <ul class="nav nav-treeview">
+        <li class="nav-item"><a href="/staff/student-attendance/course" class="nav-link <%= currentPath === '/staff/student-attendance/course' ? 'active' : '' %>"><i class="far fa-circle nav-icon"></i><p>Mark Course Attendance</p></a></li>
+        <li class="nav-item"><a href="/staff/student-attendance/report" class="nav-link <%= currentPath.startsWith('/staff/student-attendance/report') ? 'active' : '' %>"><i class="far fa-circle nav-icon"></i><p>Attendance Report</p></a></li>
+      </ul>
     </li>
   </ul>
 </nav>

@@ -7,8 +7,13 @@ import {
   exportXlsx,
   exportPdf,
 } from '../controllers/studentAttendanceReport.controller.js';
+import { page as courseAttendancePage, createSession, save as saveCourseAttendance } from '../controllers/courseAttendance.controller.js';
 
 const router = Router();
+
+router.get('/staff/student-attendance/course', courseAttendancePage);
+router.post('/staff/student-attendance/course/session', createSession);
+router.post('/staff/student-attendance/course/save', saveCourseAttendance);
 
 // Page
 router.get('/staff/student-attendance/report', listPage);
