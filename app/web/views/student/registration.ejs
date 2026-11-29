@@ -409,7 +409,7 @@
           <td>${escapeHtml(course.lecturer || 'Not Assigned')}</td>
           <td class="text-center">
             ${registered
-              ? `<span class="label label-success cr-course-status">${submitted ? 'Submitted' : 'Registered'}</span>`
+              ? `<span class="label label-success cr-course-status">${submitted ? 'Already Registered (Submitted)' : 'Already Registered'}</span>`
               : `<button type="button" class="btn btn-sm btn-success cr-register-applicable" data-course-id="${Number(course.id)}" ${isLocked ? 'disabled' : ''}><i class="fa fa-plus"></i> Register</button>`}
           </td>`;
         $applicableBody.appendChild(tr);

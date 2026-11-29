@@ -322,10 +322,22 @@ export async function apiListApplicableCourses(req, res) {
       `SELECT c.id,c.code,c.title,COALESCE(NULLIF(c.unit,0),c.units,0) unit,
               c.level,c.semester,
               COALESCE(st.full_name,'Not Assigned') lecturer,
-              r.id registration_id,r.status registration_status,r.reg_type
+              r.registration_id,r.registration_status,r.reg_type
          FROM courses c
-         LEFT JOIN student_course_regs r
-           ON r.course_id=c.id AND r.student_id=? AND r.session_id=? AND r.semester=?
+         LEFT JOIN (
+           SELECT UPPER(TRIM(rc.code)) course_code,
+                  MAX(scr.id) registration_id,
+                  CASE
+                    WHEN SUM(UPPER(TRIM(scr.status))='SUBMITTED') > 0 THEN 'SUBMITTED'
+                    ELSE 'DRAFT'
+                  END registration_status,
+                  MAX(scr.reg_type) reg_type
+             FROM student_course_regs scr
+             JOIN courses rc ON rc.id=scr.course_id
+            WHERE scr.student_id=? AND scr.session_id=?
+              AND UPPER(TRIM(scr.semester))=?
+            GROUP BY UPPER(TRIM(rc.code))
+         ) r ON r.course_code=UPPER(TRIM(c.code))
          LEFT JOIN course_assignments ca
            ON ca.id=(SELECT MAX(ca2.id) FROM course_assignments ca2
                       WHERE ca2.course_id=c.id AND ca2.session_id=? AND ca2.semester=?)
