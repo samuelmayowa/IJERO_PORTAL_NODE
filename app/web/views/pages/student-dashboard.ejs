@@ -251,6 +251,7 @@ if (avatarSource) {
                           <% } else { %>
                             <span class="btn btn-sm disabled" title="Complete the 60% instalment first">Pay 40% · ₦<%= secondInstallment.toLocaleString() %></span>
                           <% } %>
+                          <a class="btn btn-sm btn-warning" href="/payment?from=student-dashboard&payment_type_id=<%= encodeURIComponent(row.payment_type_id) %>&dashboard_amount=<%= encodeURIComponent(rowOutstanding) %>&dashboard_bucket=100">Pay 100% · ₦<%= rowOutstanding.toLocaleString() %></a>
                         </div>
                       <% } else if (rowOutstanding > 0 && Number(row.payment_type_id || 0) > 0) { %>
                         <a class="btn btn-sm btn-success" href="/payment?from=student-dashboard&payment_type_id=<%= encodeURIComponent(row.payment_type_id) %>&dashboard_amount=<%= encodeURIComponent(rowOutstanding) %>&dashboard_bucket=ITEM">Pay Now</a>
