@@ -3,10 +3,15 @@
   <div class="card-body">
     <div class="form-row">
       <div class="form-group col-md-2"><input id="qMatric" class="form-control" placeholder="Matric No"></div>
-      <div class="form-group col-md-3"><input id="qEmail" class="form-control" placeholder="Email"></div>
-      <div class="form-group col-md-3"><input id="qName" class="form-control" placeholder="Name"></div>
+      <div class="form-group col-md-2"><input id="qEmail" class="form-control" placeholder="Email"></div>
+      <div class="form-group col-md-2"><input id="qName" class="form-control" placeholder="Name"></div>
       <div class="form-group col-md-2"><input id="qDept" class="form-control" placeholder="Department"></div>
       <div class="form-group col-md-2"><input id="qSchool" class="form-control" placeholder="School"></div>
+      <div class="form-group col-md-2">
+        <select id="qLevel" class="form-control">
+          <option value="">All Levels</option><option>100L</option><option>200L</option><option>300L</option><option>400L</option>
+        </select>
+      </div>
     </div>
 
     <button id="btnSearch" class="btn btn-primary mr-2">Search</button>
@@ -124,6 +129,7 @@ const qEmail = document.getElementById('qEmail');
 const qName = document.getElementById('qName');
 const qDept = document.getElementById('qDept');
 const qSchool = document.getElementById('qSchool');
+const qLevel = document.getElementById('qLevel');
 const pageInfo = document.getElementById('pageInfo');
 const pager = document.getElementById('pager');
 
@@ -154,6 +160,7 @@ function qs() {
     name: qName.value,
     department: qDept.value,
     school: qSchool.value,
+    level: qLevel.value,
     page: currentPage,
     pageSize
   }).toString();
@@ -257,7 +264,7 @@ document.getElementById('btnSearch').addEventListener('click', () => {
 });
 
 document.getElementById('btnClear').addEventListener('click', () => {
-  qMatric.value = qEmail.value = qName.value = qDept.value = qSchool.value = '';
+  qMatric.value = qEmail.value = qName.value = qDept.value = qSchool.value = qLevel.value = '';
   currentPage = 1;
   load();
 });

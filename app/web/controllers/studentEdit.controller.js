@@ -36,6 +36,9 @@ export async function listStudents(req, res) {
       matric = '',
       email = '',
       name = '',
+      department = '',
+      school = '',
+      level = '',
       page = '1',
       pageSize = '10',
     } = req.query;
@@ -44,8 +47,21 @@ export async function listStudents(req, res) {
     const limit = Math.min(Math.max(Number(pageSize) || 10, 5), 100);
     const offset = (currentPage - 1) * limit;
 
-    const where = [`LOWER(COALESCE(pu.role, '')) = 'student'`];
+    const where = [`(
+      LOWER(COALESCE(pu.role, '')) = 'student'
+      OR EXISTS (
+        SELECT 1 FROM portal_user_roles pur
+        WHERE pur.public_user_id = pu.id AND LOWER(pur.role) = 'student'
+      )
+    )`];
     const params = [];
+    const effectiveLevelSql = `CASE
+      WHEN UPPER(TRIM(COALESCE(NULLIF(sp.level, ''), NULLIF(si.student_level, ''), si.level, ''))) IN ('100', '100L', 'ND1', 'ND I', 'NDI') THEN '100L'
+      WHEN UPPER(TRIM(COALESCE(NULLIF(sp.level, ''), NULLIF(si.student_level, ''), si.level, ''))) IN ('200', '200L', 'ND2', 'ND II', 'NDII') THEN '200L'
+      WHEN UPPER(TRIM(COALESCE(NULLIF(sp.level, ''), NULLIF(si.student_level, ''), si.level, ''))) IN ('300', '300L', 'HND1', 'HND I', 'HNDI') THEN '300L'
+      WHEN UPPER(TRIM(COALESCE(NULLIF(sp.level, ''), NULLIF(si.student_level, ''), si.level, ''))) IN ('400', '400L', 'HND2', 'HND II', 'HNDII') THEN '400L'
+      ELSE COALESCE(NULLIF(sp.level, ''), NULLIF(si.student_level, ''), si.level, '')
+    END`;
 
     if (q) {
       where.push(`(
@@ -72,12 +88,37 @@ export async function listStudents(req, res) {
       params.push(buildLike(name));
     }
 
+    if (department) {
+      where.push(`COALESCE(NULLIF(d.name, ''), NULLIF(si.department, ''), '') LIKE ?`);
+      params.push(buildLike(department));
+    }
+
+    if (school) {
+      where.push(`COALESCE(NULLIF(sc.name, ''), NULLIF(si.school, ''), '') LIKE ?`);
+      params.push(buildLike(school));
+    }
+
+    if (level) {
+      where.push(`${effectiveLevelSql} = ?`);
+      params.push(String(level).trim().toUpperCase().replace(/^(100|200|300|400)$/, '$1L'));
+    }
+
     const whereSql = `WHERE ${where.join(' AND ')}`;
+    const academicJoins = `
+      LEFT JOIN student_profiles sp ON sp.user_id = pu.id
+      LEFT JOIN schools sc ON sc.id = sp.school_id
+      LEFT JOIN departments d ON d.id = sp.department_id
+      LEFT JOIN programmes pr ON pr.id = sp.programme_id
+      LEFT JOIN student_imports si ON si.id = COALESCE(
+        (SELECT MAX(si_m.id) FROM student_imports si_m WHERE si_m.matric_number = pu.matric_number),
+        (SELECT MAX(si_e.id) FROM student_imports si_e WHERE LOWER(si_e.student_email) = LOWER(pu.username))
+      )`;
 
     const [countRows] = await pool.query(
       `
-      SELECT COUNT(*) AS total
+      SELECT COUNT(DISTINCT pu.id) AS total
       FROM public_users pu
+      ${academicJoins}
       ${whereSql}
       `,
       params,
@@ -98,12 +139,13 @@ export async function listStudents(req, res) {
         pu.access_code,
         pu.matric_number,
         pu.status,
-        '' AS year_of_entry,
-        '' AS school,
-        '' AS department,
-        '' AS programme,
-        '' AS student_level
+        COALESCE(NULLIF(si.year_of_entry, ''), '') AS year_of_entry,
+        COALESCE(NULLIF(sc.name, ''), NULLIF(si.school, ''), '') AS school,
+        COALESCE(NULLIF(d.name, ''), NULLIF(si.department, ''), '') AS department,
+        COALESCE(NULLIF(pr.name, ''), NULLIF(si.programme, ''), '') AS programme,
+        ${effectiveLevelSql} AS student_level
       FROM public_users pu
+      ${academicJoins}
       ${whereSql}
       ORDER BY pu.last_name, pu.first_name, pu.id
       LIMIT ? OFFSET ?
@@ -138,7 +180,13 @@ export async function updateStudent(req, res) {
       `
       SELECT id, username, access_code, matric_number
       FROM public_users
-      WHERE id = ? AND LOWER(role) = 'student'
+      WHERE id = ? AND (
+        LOWER(role) = 'student'
+        OR EXISTS (
+          SELECT 1 FROM portal_user_roles pur
+          WHERE pur.public_user_id = public_users.id AND LOWER(pur.role) = 'student'
+        )
+      )
       LIMIT 1
       `,
       [id],
@@ -323,7 +371,13 @@ export async function replacePassport(req, res) {
       `SELECT pu.id, pu.matric_number, sp.photo_path
        FROM public_users pu
        JOIN student_profiles sp ON sp.user_id = pu.id
-       WHERE pu.id = ? AND LOWER(pu.role) = 'student'
+       WHERE pu.id = ? AND (
+         LOWER(pu.role) = 'student'
+         OR EXISTS (
+           SELECT 1 FROM portal_user_roles pur
+           WHERE pur.public_user_id = pu.id AND LOWER(pur.role) = 'student'
+         )
+       )
        LIMIT 1 FOR UPDATE`,
       [studentId],
     );
