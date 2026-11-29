@@ -1,5 +1,13 @@
 <!-- app/web/views/student/registration.ejs -->
 
+<style>
+  .cr-theme-box{border-top-width:3px;box-shadow:0 2px 8px rgba(0,0,0,.08);}
+  .cr-theme-box.box-primary>.box-header{background:#eaf4fb;color:#1f5f8b;}
+  .cr-theme-box.box-success>.box-header{background:#eaf6f2;color:#247d57;}
+  #cr-applicable-table td,#cr-applicable-table th{vertical-align:middle;}
+  .cr-course-status{min-width:78px;display:inline-block;}
+</style>
+
 <section class="content-header">
   <h1>Course Registration</h1>
 </section>
@@ -145,8 +153,22 @@
     </div>
   </div>
 
+  <!-- Automatically resolved courses -->
+  <div class="box box-success cr-theme-box" id="cr-applicable-box" style="margin-bottom:20px;">
+    <div class="box-header with-border">
+      <h3 class="box-title"><i class="fa fa-graduation-cap"></i> Applicable Courses</h3>
+      <span id="cr-applicable-status" class="text-muted" style="margin-left:10px;">Select a session and semester to load courses.</span>
+    </div>
+    <div class="box-body table-responsive">
+      <table class="table table-bordered table-hover" id="cr-applicable-table">
+        <thead><tr><th style="width:40px;">#</th><th>Code</th><th>Course Title</th><th style="width:65px;">Unit</th><th style="width:90px;">Level</th><th>Lecturer</th><th style="width:115px;">Action</th></tr></thead>
+        <tbody><tr><td colspan="7" class="text-center text-muted">Applicable courses will display automatically.</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
   <!-- Registered courses table -->
-  <div class="box box-default">
+  <div class="box box-primary cr-theme-box">
     <div class="box-header with-border">
       <h3 class="box-title">Registered Courses</h3>
     </div>
@@ -272,6 +294,8 @@
 
     const $tableBody = document.querySelector('#cr-courses-table tbody');
     const $emptyRow  = document.getElementById('cr-empty-row');
+    const $applicableBody = document.querySelector('#cr-applicable-table tbody');
+    const $applicableStatus = document.getElementById('cr-applicable-status');
 
     const $totalCoursesEl = document.getElementById('cr-total-courses');
     const $totalUnitsEl   = document.getElementById('cr-total-units');
@@ -285,6 +309,13 @@
 
     let currentCourse = null;    // last fetched course
     let lastDownloadUrl = null;  // last print URL returned by the server
+    let applicableRequest = 0;
+
+    function escapeHtml(value) {
+      return String(value == null ? '' : value).replace(/[&<>"']/g, (char) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[char]));
+    }
 
     function ensureFilterOrAlert() {
       const sessionId = $session.value;
@@ -357,6 +388,88 @@
 
       $submitBtn.disabled = !items.length || isLocked;
       $printBtn.style.display = isLocked ? 'inline-block' : 'none';
+    }
+
+    function renderApplicable(items, isLocked, message) {
+      $applicableBody.innerHTML = '';
+      if (!items.length) {
+        $applicableBody.innerHTML = `<tr><td colspan="7" class="text-center text-muted">${escapeHtml(message || 'No applicable courses are configured for this selection.')}</td></tr>`;
+        return;
+      }
+      items.forEach((course, index) => {
+        const registered = Boolean(course.registration_id);
+        const submitted = String(course.registration_status || '').toUpperCase() === 'SUBMITTED';
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${index + 1}</td>
+          <td><strong>${escapeHtml(course.code)}</strong></td>
+          <td>${escapeHtml(course.title)}</td>
+          <td class="text-center">${Number(course.unit || 0)}</td>
+          <td class="text-center">${escapeHtml(course.level)}</td>
+          <td>${escapeHtml(course.lecturer || 'Not Assigned')}</td>
+          <td class="text-center">
+            ${registered
+              ? `<span class="label label-success cr-course-status">${submitted ? 'Submitted' : 'Registered'}</span>`
+              : `<button type="button" class="btn btn-sm btn-success cr-register-applicable" data-course-id="${Number(course.id)}" ${isLocked ? 'disabled' : ''}><i class="fa fa-plus"></i> Register</button>`}
+          </td>`;
+        $applicableBody.appendChild(tr);
+      });
+      $applicableBody.querySelectorAll('.cr-register-applicable').forEach((button) => {
+        button.addEventListener('click', function () { registerApplicableCourse(this); });
+      });
+    }
+
+    function fetchApplicableCourses() {
+      if (!$session.value || !$semester.value) {
+        $applicableStatus.textContent = 'Select a session and semester to load courses.';
+        renderApplicable([], false, 'Applicable courses will display automatically.');
+        return Promise.resolve();
+      }
+      const requestId = ++applicableRequest;
+      const { sessionId, semester } = getFilter();
+      $applicableStatus.textContent = 'Loading applicable courses...';
+      return fetch(`/student/registration/api/applicable?sessionId=${encodeURIComponent(sessionId)}&semester=${encodeURIComponent(semester)}`, { credentials: 'same-origin' })
+        .then((res) => res.json())
+        .then((data) => {
+          if (requestId !== applicableRequest) return;
+          if (!data.ok) throw new Error(data.message || 'Could not load applicable courses.');
+          const items = data.items || [];
+          $applicableStatus.textContent = `${items.length} applicable course(s) found.`;
+          renderApplicable(items, data.isLocked, data.message);
+        })
+        .catch((error) => {
+          if (requestId !== applicableRequest) return;
+          console.error(error);
+          $applicableStatus.textContent = 'Applicable courses could not be loaded.';
+          renderApplicable([], false, error.message);
+        });
+    }
+
+    function registerApplicableCourse(button) {
+      if (!ensureFilterOrAlert()) return;
+      const { sessionId, semester } = getFilter();
+      const courseId = button.getAttribute('data-course-id');
+      button.disabled = true;
+      button.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Registering';
+      fetch('/student/registration/api/add', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CSRF-Token': csrfToken },
+        credentials: 'same-origin',
+        body: JSON.stringify({ sessionId, semester, courseId, regType: 'MAIN' }),
+      })
+        .then((res) => res.json())
+        .then((data) => {
+          if (!data.ok) throw new Error(data.message || 'Could not register course.');
+          setTotals(data.totalCourses, data.totalUnits);
+          renderRows(data.rows || [], data.isLocked);
+          return fetchApplicableCourses();
+        })
+        .catch((error) => {
+          console.error(error);
+          alert(error.message || 'Error registering course.');
+          button.disabled = false;
+          button.innerHTML = '<i class="fa fa-plus"></i> Register';
+        });
     }
 
     function fetchList() {
@@ -461,6 +574,7 @@
           $infoSpan.textContent = '';
           $codeInput.value = '';
           currentCourse = null;
+          fetchApplicableCourses();
         })
         .catch((err) => {
           console.error(err);
@@ -494,6 +608,7 @@
           }
           setTotals(data.totalCourses, data.totalUnits);
           renderRows(data.rows || [], data.isLocked);
+          fetchApplicableCourses();
         })
         .catch((err) => {
           console.error(err);
@@ -573,8 +688,26 @@
       $codeInput.value = '';
       if ($session.value && $semester.value) {
         fetchList();
+        fetchApplicableCourses();
       }
     });
+
+    function autoLoadSelection() {
+      currentCourse = null;
+      $addBtn.disabled = true;
+      $infoSpan.textContent = '';
+      if ($session.value && $semester.value) {
+        fetchList();
+        fetchApplicableCourses();
+      } else {
+        setTotals(0, 0);
+        renderRows([], false);
+        fetchApplicableCourses();
+      }
+    }
+
+    $session.addEventListener('change', autoLoadSelection);
+    $semester.addEventListener('change', autoLoadSelection);
 
     $findBtn.addEventListener('click', findCourse);
 
@@ -600,6 +733,7 @@
 
     if ($session.value && $semester.value) {
       fetchList();
+      fetchApplicableCourses();
     }
   })();
 </script>

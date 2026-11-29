@@ -100,6 +100,62 @@ async function getStudentProfile(userId) {
   }
 }
 
+function normalizeAcademicLevel(value) {
+  const level = String(value || '').trim().toUpperCase().replace(/\s+/g, '');
+  if (['100', '100L', 'ND1', 'NDI'].includes(level)) return 'ND1';
+  if (['200', '200L', 'ND2', 'NDII'].includes(level)) return 'ND2';
+  if (['300', '300L', 'HND1', 'HNDI'].includes(level)) return 'HND1';
+  if (['400', '400L', 'HND2', 'HNDII'].includes(level)) return 'HND2';
+  return level;
+}
+
+async function getStudentCourseContext(student) {
+  const [rows] = await pool.query(
+    `SELECT sp.school_id,sp.department_id,sp.programme_id,sp.level,
+            si.school import_school,si.department import_department,
+            si.programme import_programme,
+            COALESCE(NULLIF(si.student_level,''),si.level) import_level
+       FROM public_users pu
+       LEFT JOIN student_profiles sp ON sp.user_id=pu.id
+       LEFT JOIN student_imports si ON si.id=COALESCE(
+         (SELECT MAX(sm.id) FROM student_imports sm WHERE sm.matric_number=pu.matric_number),
+         (SELECT MAX(se.id) FROM student_imports se WHERE LOWER(se.student_email)=LOWER(pu.username))
+       )
+      WHERE pu.id=? LIMIT 1`,
+    [student.id],
+  );
+  const row = rows[0] || {};
+  let schoolId = Number(row.school_id || 0) || null;
+  let departmentId = Number(row.department_id || 0) || null;
+  let programmeId = Number(row.programme_id || 0) || null;
+
+  if (!programmeId && row.import_programme) {
+    const [programmes] = await pool.query(
+      `SELECT p.id,p.school_id,p.department_id FROM programmes p
+        LEFT JOIN departments d ON d.id=p.department_id
+        LEFT JOIN schools s ON s.id=p.school_id
+       WHERE LOWER(TRIM(p.name))=LOWER(TRIM(?))
+         AND (?='' OR LOWER(TRIM(d.name))=LOWER(TRIM(?)))
+         AND (?='' OR LOWER(TRIM(s.name))=LOWER(TRIM(?)))
+       LIMIT 1`,
+      [row.import_programme, row.import_department || '', row.import_department || '',
+        row.import_school || '', row.import_school || ''],
+    );
+    if (programmes[0]) {
+      programmeId = Number(programmes[0].id) || null;
+      departmentId ||= Number(programmes[0].department_id) || null;
+      schoolId ||= Number(programmes[0].school_id) || null;
+    }
+  }
+
+  return {
+    schoolId,
+    departmentId,
+    programmeId,
+    level: normalizeAcademicLevel(row.level || row.import_level),
+  };
+}
+
 
 /**
  * GET /student/registration
@@ -224,6 +280,71 @@ export async function apiFindCourseByCode(req, res) {
 }
 
 /**
+ * GET /student/registration/api/applicable?sessionId=...&semester=...
+ * Courses configured for the student's programme/department/school and level.
+ */
+export async function apiListApplicableCourses(req, res) {
+  try {
+    const student = await getCurrentStudent(req);
+    if (!student) return res.status(401).json({ ok: false, message: 'Not authenticated.' });
+
+    const sessionId = Number(req.query.sessionId || 0);
+    const semester = String(req.query.semester || '').trim().toUpperCase();
+    if (!sessionId || !['FIRST', 'SECOND'].includes(semester)) {
+      return res.status(400).json({ ok: false, message: 'A valid session and semester are required.' });
+    }
+    const [[session]] = await pool.query('SELECT id FROM sessions WHERE id=? LIMIT 1', [sessionId]);
+    if (!session) return res.status(404).json({ ok: false, message: 'Academic session not found.' });
+
+    const context = await getStudentCourseContext(student);
+    if (!context.level) {
+      return res.json({ ok: true, items: [], isLocked: false,
+        message: 'Your current academic level is not configured. Please contact Registry.' });
+    }
+
+    const scope = [];
+    const scopeParams = [];
+    if (context.programmeId) {
+      scope.push('c.programme_id=?');
+      scopeParams.push(context.programmeId);
+    }
+    if (context.departmentId) {
+      scope.push('(c.programme_id IS NULL AND c.department_id=?)');
+      scopeParams.push(context.departmentId);
+    }
+    if (context.schoolId) {
+      scope.push('(c.programme_id IS NULL AND c.department_id IS NULL AND c.school_id=?)');
+      scopeParams.push(context.schoolId);
+    }
+    scope.push('(c.programme_id IS NULL AND c.department_id IS NULL AND c.school_id IS NULL)');
+
+    const [courses] = await pool.query(
+      `SELECT c.id,c.code,c.title,COALESCE(NULLIF(c.unit,0),c.units,0) unit,
+              c.level,c.semester,
+              COALESCE(st.full_name,'Not Assigned') lecturer,
+              r.id registration_id,r.status registration_status,r.reg_type
+         FROM courses c
+         LEFT JOIN student_course_regs r
+           ON r.course_id=c.id AND r.student_id=? AND r.session_id=? AND r.semester=?
+         LEFT JOIN course_assignments ca
+           ON ca.id=(SELECT MAX(ca2.id) FROM course_assignments ca2
+                      WHERE ca2.course_id=c.id AND ca2.session_id=? AND ca2.semester=?)
+         LEFT JOIN staff st ON st.id=ca.staff_id
+        WHERE c.status='ACTIVE' AND c.semester=?
+          AND UPPER(REPLACE(TRIM(c.level),' ',''))=?
+          AND (${scope.join(' OR ')})
+        ORDER BY c.code`,
+      [student.id, sessionId, semester, sessionId, semester, semester, context.level, ...scopeParams],
+    );
+    const summary = await getRegistrationSummary(student.id, sessionId, semester);
+    return res.json({ ok: true, items: courses, isLocked: summary.isLocked, context });
+  } catch (err) {
+    console.error('apiListApplicableCourses error:', err);
+    return res.status(500).json({ ok: false, message: 'Error loading applicable courses.' });
+  }
+}
+
+/**
  * GET /student/registration/api/list?sessionId=...&semester=...
  */
 export async function apiListRegistrations(req, res) {
@@ -269,29 +390,35 @@ export async function apiAddCourse(req, res) {
       return res.status(401).json({ ok: false, message: 'Not authenticated.' });
     }
 
-    const { sessionId, semester, courseCode, regType } = req.body;
-    if (!sessionId || !semester || !courseCode || !regType) {
+    const { sessionId, semester, courseId, courseCode, regType } = req.body;
+    if (!sessionId || !semester || (!courseId && !courseCode) || !regType) {
       return res
         .status(400)
         .json({ ok: false, message: 'All fields are required to add a course.' });
     }
 
-    const trimmedCode = courseCode.trim().toUpperCase();
+    const numericCourseId = Number(courseId || 0);
+    const trimmedCode = String(courseCode || '').trim().toUpperCase();
     const regTypeNormalized = (() => {
       const validTypes = ['MAIN', 'ELECTIVE', 'CARRYOVER'];
       const upper = regType.toUpperCase();
       return validTypes.includes(upper) ? upper : 'MAIN';
     })();
 
-    const [courses] = await pool.query(
-      'SELECT id, code, title, unit, semester FROM courses WHERE code = ? LIMIT 1',
-      [trimmedCode],
-    );
+    const [courses] = numericCourseId > 0
+      ? await pool.query(
+          'SELECT id, code, title, COALESCE(NULLIF(unit,0),units,0) unit, semester FROM courses WHERE id=? AND status=\'ACTIVE\' LIMIT 1',
+          [numericCourseId],
+        )
+      : await pool.query(
+          'SELECT id, code, title, COALESCE(NULLIF(unit,0),units,0) unit, semester FROM courses WHERE code=? AND status=\'ACTIVE\' LIMIT 1',
+          [trimmedCode],
+        );
     const course = courses[0];
     if (!course) {
       return res.status(404).json({
         ok: false,
-        message: `No course found with code ${trimmedCode}.`,
+        message: numericCourseId > 0 ? 'The selected course is no longer available.' : `No course found with code ${trimmedCode}.`,
       });
     }
 
@@ -633,4 +760,3 @@ export async function showCourseFormPrint(req, res) {
     res.redirect("/student/registration");
   }
 }
-
