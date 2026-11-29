@@ -6,6 +6,15 @@
   .cr-theme-box.box-success>.box-header{background:#eaf6f2;color:#247d57;}
   #cr-applicable-table td,#cr-applicable-table th{vertical-align:middle;}
   .cr-course-status{min-width:78px;display:inline-block;}
+  .cr-payment-modal .modal-content{border:0;border-radius:10px;overflow:hidden;box-shadow:0 18px 55px rgba(0,0,0,.28);}
+  .cr-payment-modal .modal-header{background:linear-gradient(135deg,#722f37,#4d1f25);color:#fff;border:0;padding:22px 25px;}
+  .cr-payment-modal .modal-header .close{color:#fff;opacity:.85;text-shadow:none;}
+  .cr-payment-modal .modal-title{font-weight:700;}
+  .cr-payment-icon{width:68px;height:68px;border-radius:50%;background:#f8ecee;color:#722f37;display:flex;align-items:center;justify-content:center;font-size:31px;margin:0 auto 15px;}
+  .cr-payment-summary{background:#faf7f7;border:1px solid #eadbdd;border-radius:8px;padding:5px 16px;margin-top:18px;}
+  .cr-payment-summary .row-line{display:flex;justify-content:space-between;gap:15px;padding:10px 0;border-bottom:1px solid #eadbdd;}
+  .cr-payment-summary .row-line:last-child{border-bottom:0;}
+  .cr-payment-summary .amount{font-weight:700;color:#4d1f25;white-space:nowrap;}
 </style>
 
 <section class="content-header">
@@ -242,6 +251,32 @@
   </div>
 </div>
 
+<!-- SCHOOL-FEE REQUIREMENT MODAL -->
+<div class="modal fade cr-payment-modal" id="crPaymentRequiredModal" tabindex="-1" role="dialog" aria-labelledby="crPaymentRequiredTitle">
+  <div class="modal-dialog modal-md" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+        <h4 class="modal-title" id="crPaymentRequiredTitle"><i class="fa fa-lock"></i> School Fee Payment Required</h4>
+      </div>
+      <div class="modal-body" style="padding:25px;">
+        <div class="cr-payment-icon"><i class="fa fa-credit-card"></i></div>
+        <p id="cr-payment-message" class="text-center" style="font-size:16px;line-height:1.6;margin:0;"></p>
+        <div class="cr-payment-summary" id="cr-payment-summary">
+          <div class="row-line"><span>Total School Fee</span><span class="amount" id="cr-payment-total">₦0</span></div>
+          <div class="row-line"><span>School Fee Paid</span><span class="amount" id="cr-payment-paid">₦0</span></div>
+          <div class="row-line"><span>Minimum Required</span><span class="amount" id="cr-payment-required">₦0</span></div>
+          <div class="row-line"><span>Amount Still Required</span><span class="amount" id="cr-payment-shortfall">₦0</span></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-default" data-dismiss="modal">Close</button>
+        <a href="/student/fees/school" class="btn btn-success" id="cr-payment-link"><i class="fa fa-credit-card"></i> Go to School Fee Payment</a>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- SUBMIT CONFIRMATION MODAL -->
 <div class="modal fade" id="crFinishModal" tabindex="-1">
   <div class="modal-dialog modal-md">
@@ -315,6 +350,36 @@
       return String(value == null ? '' : value).replace(/[&<>"']/g, (char) => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
       }[char]));
+    }
+
+    function formatNaira(value) {
+      return '₦' + Number(value || 0).toLocaleString('en-NG', {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 2,
+      });
+    }
+
+    function showPaymentRequirement(data) {
+      if (!data || !['SCHOOL_FEE_PAYMENT_REQUIRED', 'SCHOOL_FEE_NOT_CONFIGURED'].includes(data.code)) {
+        return false;
+      }
+      const requirement = data.paymentRequirement || {};
+      const configured = data.code === 'SCHOOL_FEE_PAYMENT_REQUIRED';
+      const percent = Math.round(Number(requirement.requiredPercent || 0) * 100);
+      document.getElementById('crPaymentRequiredTitle').innerHTML = configured
+        ? '<i class="fa fa-lock"></i> School Fee Payment Required'
+        : '<i class="fa fa-exclamation-triangle"></i> School Fee Setup Required';
+      document.getElementById('cr-payment-message').textContent = configured
+        ? `You are required to pay at least ${percent}% of ${formatNaira(requirement.totalSchoolFee)} total school fee before you can register courses for ${requirement.semester === 'SECOND' ? 'second' : 'first'} semester.`
+        : (data.message || 'The applicable school fee has not been configured. Please contact Bursary.');
+      document.getElementById('cr-payment-total').textContent = formatNaira(requirement.totalSchoolFee);
+      document.getElementById('cr-payment-paid').textContent = formatNaira(requirement.totalPaid);
+      document.getElementById('cr-payment-required').textContent = formatNaira(requirement.requiredAmount);
+      document.getElementById('cr-payment-shortfall').textContent = formatNaira(requirement.shortfall);
+      document.getElementById('cr-payment-summary').style.display = configured ? 'block' : 'none';
+      document.getElementById('cr-payment-link').style.display = configured ? 'inline-block' : 'none';
+      $('#crPaymentRequiredModal').modal('show');
+      return true;
     }
 
     function ensureFilterOrAlert() {
@@ -459,14 +524,20 @@
       })
         .then((res) => res.json())
         .then((data) => {
-          if (!data.ok) throw new Error(data.message || 'Could not register course.');
+          if (!data.ok) {
+            const error = new Error(data.message || 'Could not register course.');
+            error.payload = data;
+            throw error;
+          }
           setTotals(data.totalCourses, data.totalUnits);
           renderRows(data.rows || [], data.isLocked);
           return fetchApplicableCourses();
         })
         .catch((error) => {
           console.error(error);
-          alert(error.message || 'Error registering course.');
+          if (!showPaymentRequirement(error.payload)) {
+            alert(error.message || 'Error registering course.');
+          }
           button.disabled = false;
           button.innerHTML = '<i class="fa fa-plus"></i> Register';
         });
@@ -566,7 +637,9 @@
         .then((res) => res.json())
         .then((data) => {
           if (!data.ok) {
-            alert(data.message || 'Could not add course.');
+            if (!showPaymentRequirement(data)) {
+              alert(data.message || 'Could not add course.');
+            }
             return;
           }
           setTotals(data.totalCourses, data.totalUnits);
@@ -633,7 +706,9 @@
         .then((res) => res.json())
         .then((data) => {
           if (!data.ok) {
-            alert(data.message || 'Could not complete registration.');
+            if (!showPaymentRequirement(data)) {
+              alert(data.message || 'Could not complete registration.');
+            }
             return;
           }
 

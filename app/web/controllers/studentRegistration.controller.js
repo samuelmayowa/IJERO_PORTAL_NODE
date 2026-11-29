@@ -2,8 +2,67 @@
 
 import crypto from 'crypto';
 import pool from '../../core/db.js';
+import { getStudentFeeBalance } from '../../services/studentFeeBalanceService.js';
 
 const MAX_UNITS_PER_SEMESTER = 35;
+const SCHOOL_FEE_PATTERN = /school fee|school fees|student school fee|tuition fee/i;
+
+function money(value) {
+  return Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
+}
+
+async function getCourseRegistrationPaymentGate(student, sessionId, semester) {
+  const [[session]] = await pool.query(
+    'SELECT id,name FROM sessions WHERE id=? LIMIT 1',
+    [Number(sessionId)],
+  );
+  if (!session) return { configured: false, eligible: false, reason: 'SESSION_NOT_FOUND' };
+
+  const balance = await getStudentFeeBalance({
+    studentId: student.id,
+    publicUser: student,
+    currentSessionId: session.id,
+    currentSessionName: session.name,
+    semesterKey: semester,
+  });
+  const schoolFeeRows = (balance.paymentSummaryRows || []).filter((row) =>
+    !row.is_late_payment_charge && SCHOOL_FEE_PATTERN.test(`${row.name || ''} ${row.purpose || ''}`),
+  );
+  const totalSchoolFee = money(schoolFeeRows.reduce((sum, row) => sum + money(row.amount), 0));
+  const totalPaid = money(schoolFeeRows.reduce((sum, row) => sum + money(row.paid), 0));
+  const requiredPercent = String(semester).toUpperCase() === 'FIRST' ? 0.6 : 1;
+  const requiredAmount = money(Math.ceil(totalSchoolFee * requiredPercent * 100) / 100);
+
+  return {
+    configured: totalSchoolFee > 0,
+    eligible: totalSchoolFee > 0 && totalPaid >= requiredAmount,
+    sessionName: session.name,
+    semester: String(semester).toUpperCase(),
+    totalSchoolFee,
+    totalPaid,
+    requiredPercent,
+    requiredAmount,
+    shortfall: money(Math.max(requiredAmount - totalPaid, 0)),
+  };
+}
+
+function paymentGateError(res, gate) {
+  if (!gate.configured) {
+    return res.status(409).json({
+      ok: false,
+      code: 'SCHOOL_FEE_NOT_CONFIGURED',
+      message: 'The applicable school fee has not been configured for this session. Please contact Bursary.',
+      paymentRequirement: gate,
+    });
+  }
+  const percent = Math.round(gate.requiredPercent * 100);
+  return res.status(402).json({
+    ok: false,
+    code: 'SCHOOL_FEE_PAYMENT_REQUIRED',
+    message: `You must pay at least ${percent}% of your total school fee before registering courses for this semester.`,
+    paymentRequirement: gate,
+  });
+}
 
 /**
  * Helper: current logged-in student (public_users row)
@@ -431,6 +490,13 @@ export async function apiAddCourse(req, res) {
         .json({ ok: false, message: 'All fields are required to add a course.' });
     }
 
+    const paymentGate = await getCourseRegistrationPaymentGate(
+      student,
+      Number(sessionId),
+      semester,
+    );
+    if (!paymentGate.eligible) return paymentGateError(res, paymentGate);
+
     const numericCourseId = Number(courseId || 0);
     const trimmedCode = String(courseCode || '').trim().toUpperCase();
     const regTypeNormalized = (() => {
@@ -655,6 +721,13 @@ export async function apiFinishRegistration(req, res) {
           : null,
       });
     }
+
+    const paymentGate = await getCourseRegistrationPaymentGate(
+      student,
+      Number(sessionId),
+      semester,
+    );
+    if (!paymentGate.eligible) return paymentGateError(res, paymentGate);
 
     const token = crypto.randomBytes(16).toString('hex');
 
