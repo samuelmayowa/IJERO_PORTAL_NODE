@@ -256,8 +256,7 @@
   <div class="modal-dialog modal-md" role="document">
     <div class="modal-content">
       <div class="modal-header">
-        <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
-        <h4 class="modal-title" id="crPaymentRequiredTitle"><i class="fa fa-lock"></i> School Fee Payment Required</h4>
+        <h4 class="modal-title" id="crPaymentRequiredTitle">School Fee Payment Required</h4>
       </div>
       <div class="modal-body" style="padding:25px;">
         <div class="cr-payment-icon"><i class="fa fa-credit-card"></i></div>
@@ -266,12 +265,17 @@
           <div class="row-line"><span>Total School Fee</span><span class="amount" id="cr-payment-total">₦0</span></div>
           <div class="row-line"><span>School Fee Paid</span><span class="amount" id="cr-payment-paid">₦0</span></div>
           <div class="row-line"><span>Minimum Required</span><span class="amount" id="cr-payment-required">₦0</span></div>
-          <div class="row-line"><span>Amount Still Required</span><span class="amount" id="cr-payment-shortfall">₦0</span></div>
+          <div class="row-line">
+            <span>Amount Still Required</span>
+            <span style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end;">
+              <span class="amount" id="cr-payment-shortfall">₦0</span>
+              <a href="/student/fees/school" class="btn btn-sm btn-success" id="cr-payment-link"><i class="fa fa-credit-card"></i> Pay Now</a>
+            </span>
+          </div>
         </div>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-default" data-dismiss="modal">Close</button>
-        <a href="/student/fees/school" class="btn btn-success" id="cr-payment-link"><i class="fa fa-credit-card"></i> Go to School Fee Payment</a>
       </div>
     </div>
   </div>
@@ -367,8 +371,8 @@
       const configured = data.code === 'SCHOOL_FEE_PAYMENT_REQUIRED';
       const percent = Math.round(Number(requirement.requiredPercent || 0) * 100);
       document.getElementById('crPaymentRequiredTitle').innerHTML = configured
-        ? '<i class="fa fa-lock"></i> School Fee Payment Required'
-        : '<i class="fa fa-exclamation-triangle"></i> School Fee Setup Required';
+        ? 'School Fee Payment Required'
+        : 'School Fee Setup Required';
       document.getElementById('cr-payment-message').textContent = configured
         ? `You are required to pay at least ${percent}% of ${formatNaira(requirement.totalSchoolFee)} total school fee before you can register courses for ${requirement.semester === 'SECOND' ? 'second' : 'first'} semester.`
         : (data.message || 'The applicable school fee has not been configured. Please contact Bursary.');
