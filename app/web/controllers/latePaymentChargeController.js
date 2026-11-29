@@ -45,6 +45,7 @@ function getStaffUser(req, res) {
 }
 
 function isAdmin(req, res) {
+  if (req.staffPermissionGranted && req.staffPermissionKey === "payments.manage") return true;
   const user = getStaffUser(req, res);
   const role = clean(user?.role || user?.role_name || user?.type).toLowerCase();
   return role === "admin" || role === "adminict" || role === "administrator" || role === "portal administrator";

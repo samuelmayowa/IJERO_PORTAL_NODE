@@ -25,6 +25,7 @@ function getAllowedRadius(input) {
  * Only allow admin-type staff to access this page.
  */
 function requireAdmin(req, res) {
+  if (req.staffPermissionGranted && req.staffPermissionKey === 'attendance.manage') return true;
   const role = String(
     req.session?.user?.role ||
       req.session?.staff?.role ||

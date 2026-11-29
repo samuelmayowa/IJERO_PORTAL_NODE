@@ -32,3 +32,10 @@ test('layout and shared sidebar recognize adminict explicitly', () => {
   assert.match(layout, /_role === 'adminict' \? 'admin'/);
   assert.match(sidebar, /'admin', 'adminict', 'administrator', 'superadmin'/);
 });
+
+test('operational controllers honor targeted staff permission overrides', () => {
+  const lateCharges = fs.readFileSync(new URL('../app/web/controllers/latePaymentChargeController.js', import.meta.url), 'utf8');
+  const lectureVenue = fs.readFileSync(new URL('../app/web/controllers/studentLectureVenue.controller.js', import.meta.url), 'utf8');
+  assert.match(lateCharges, /staffPermissionGranted.*payments\.manage/);
+  assert.match(lectureVenue, /staffPermissionGranted.*attendance\.manage/);
+});
