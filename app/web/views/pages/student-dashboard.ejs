@@ -5,6 +5,10 @@ const sem  = (typeof currentSemester !== 'undefined' && currentSemester) ? curre
 const paid = Number(typeof totalPaid !== 'undefined' ? totalPaid : 0);
 const totalCourses = Number(typeof totalRegisteredCourses !== 'undefined' ? totalRegisteredCourses : 0);
 const pb = (typeof paymentsBreakdown !== 'undefined' && paymentsBreakdown) ? paymentsBreakdown : { school:0, faculty:0, application:0 };
+const payableTotal = Number(typeof totalPayable !== 'undefined' ? totalPayable : 0);
+const outstandingTotal = Number(typeof totalOutstanding !== 'undefined' ? totalOutstanding : 0);
+const payableCategories = (typeof payableBreakdown !== 'undefined' && payableBreakdown) ? payableBreakdown : { school:0, faculty:0, application:0 };
+const feeRows = (typeof paymentSummaryRows !== 'undefined' && Array.isArray(paymentSummaryRows)) ? paymentSummaryRows : [];
 const boardAnnouncements = typeof announcements !== 'undefined' && Array.isArray(announcements) ? announcements : [];
 
 // ✅ registrations: accept either new controller key OR old key (backward compatible)
@@ -111,15 +115,15 @@ if (avatarSource) {
   .payments-compact .table td, .payments-compact .table th { padding:.45rem .5rem; }
   .payments-compact .card-body { padding:0; }
   .payments-compact .card-header { padding:.55rem .9rem; }
-  .payment-summary-box>.inner{padding-right:16px!important;}
-  .payment-summary-box>.icon{display:none!important;}
-  .payment-head-row,.payment-head-pair{display:flex;align-items:center;justify-content:space-between;gap:.35rem;}
-  .payment-head-row{font-size:.78rem;white-space:nowrap;}
-  .payment-head-pair .btn{padding:.16rem .38rem;box-shadow:none!important;transform:none!important;}
-  .payment-detail-line{display:flex;align-items:center;justify-content:space-between;gap:.4rem;font-size:.75rem;}
-  .payment-summary-box .payment-action{box-shadow:0 2px 0 rgba(52,58,64,.22),0 4px 7px rgba(52,58,64,.1)!important;}
-  .payment-summary-box .payment-action:disabled{background:#eef1f4!important;border-color:#d5dbe1!important;color:#66717d!important;opacity:1!important;}
-  @media(max-width:1199.98px){.payment-head-row{white-space:normal;align-items:flex-start}.payment-head-pair{display:block}.payment-head-pair .btn,.payment-head-pair a{display:inline-block;margin-top:.2rem}}
+  .payment-summary-box>.inner{padding-right:90px!important;}
+  .payment-summary-box .payment-total-line{display:flex;justify-content:space-between;gap:.5rem;font-size:.86rem;line-height:1.45;}
+  .payment-summary-box .payment-total-line strong{font-size:1rem;white-space:nowrap;}
+  .payment-summary-box .breakdown-button{box-shadow:0 2px 0 rgba(52,58,64,.22),0 4px 7px rgba(52,58,64,.1)!important;}
+  .fee-breakdown-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.75rem;}
+  .fee-breakdown-summary>div{background:#f7f8fa;border:1px solid #e3e6ea;border-radius:.45rem;padding:.65rem;text-align:center;}
+  .fee-breakdown-summary strong{display:block;color:#7a1f3d;font-size:1.05rem;}
+  .fee-breakdown-table td,.fee-breakdown-table th{vertical-align:middle;}
+  @media(max-width:575.98px){.fee-breakdown-summary{grid-template-columns:1fr}.payment-summary-box>.inner{padding-right:70px!important;}}
   @media (min-width: 992px) {
     .payments-compact { margin-top:.75rem; }
   }
@@ -166,100 +170,13 @@ if (avatarSource) {
       <div class="col-lg-3 col-6">
     <div class="small-box bg-warning payment-summary-box">
       <div class="inner">
-        <%
-          const totalPayableNum = Number(totalPayable || 0);
-          const totalPaidNum = Number(totalPaid || 0);
-          const outstandingNum = Number(totalOutstanding || 0);
-          const outstandingRows = (paymentSummaryRows || []).filter(function(row) {
-            return Number(row.outstanding || 0) > 0 && Number(row.payment_type_id || 0) > 0;
-          });
-
-        %>
-
-        <div class="payment-head-row mb-2">
-          <div class="payment-head-pair">
-            <div class="font-weight-bold" style="color:#0d6efd; font-size:15px;">
-              Total Payable: <%= totalPayableNum.toLocaleString() %>
-            </div>
-
-          </div>
-
-          <div class="payment-head-pair">
-            <div class="font-weight-bold" style="color:#198754; font-size:15px;">
-              Total Paid: <%= totalPaidNum.toLocaleString() %>
-            </div>
-            <a href="javascript:void(0)" class="text-success"
-              onclick="(function(){var el=document.getElementById('paidDetailsBox'); if(el){ el.style.display = el.style.display==='none' ? 'block' : 'none'; }})();">
-              <strong>(View Details)</strong>
-            </a>
-          </div>
-        </div>
-
-        <div class="p-2 mb-2 rounded" style="background:rgba(255,255,255,.55);">
-          <% if (outstandingNum > 0) { %>
-            <div class="font-weight-bold text-danger" style="font-size:18px;">
-              Outstanding Fees: ₦<%= outstandingNum.toLocaleString() %>
-            </div>
-            <div class="text-sm text-dark">Select an unpaid fee below. Each payment is recorded against that fee.</div>
-          <% } else if (totalPayableNum > 0) { %>
-            <div class="font-weight-bold text-success" style="font-size:16px;">
-              <i class="fas fa-check-circle mr-1"></i>No outstanding fees for this session
-            </div>
-          <% } else { %>
-            <div class="font-weight-bold text-dark">No payable fees are configured for this session.</div>
-          <% } %>
-        </div>
-
-        <% if (outstandingRows.length) { %>
-          <div style="background:rgba(255,255,255,.4); padding:.5rem; border-radius:.35rem; margin-bottom:.5rem;">
-            <% outstandingRows.forEach(function(row) { %>
-              <div class="d-flex justify-content-between align-items-center py-2" style="border-bottom:1px solid rgba(0,0,0,.1); gap:.5rem;">
-                <div class="text-sm">
-                  <strong><%= row.name || row.purpose || 'Fee' %></strong>
-                  <% if (row.is_late_payment_charge) { %><span class="badge badge-danger ml-1">Late charge</span><% } %>
-                  <div>Outstanding: <strong class="text-danger">₦<%= Number(row.outstanding || 0).toLocaleString() %></strong></div>
-                </div>
-                <a href="/payment?from=student-dashboard&payment_type_id=<%= encodeURIComponent(row.payment_type_id) %>&dashboard_amount=<%= encodeURIComponent(row.outstanding) %>&dashboard_bucket=ITEM"
-                  class="btn btn-xs btn-light font-weight-bold payment-action text-nowrap" style="border-radius:.35rem;">
-                  Pay This Fee
-                </a>
-              </div>
-            <% }); %>
-          </div>
-        <% } %>
-
-        <div class="mb-2 text-sm">
-          <div>1. School: <%= Number((payableBreakdown && payableBreakdown.school) || 0).toLocaleString() %></div>
-          <div>2. Faculty Due: <%= Number((payableBreakdown && payableBreakdown.faculty) || 0).toLocaleString() %></div>
-          <div class="payment-detail-line"><span>3. Application Fee: <%= Number((payableBreakdown && payableBreakdown.application) || 0).toLocaleString() %></span>
-          <a href="javascript:void(0)" class="text-primary text-nowrap"
-             onclick="(function(){var el=document.getElementById('payableDetailsBox'); if(el){ el.style.display = el.style.display==='none' ? 'block' : 'none'; }})();">
-            <strong>(View Details)</strong>
-          </a></div>
-        </div>
-
-        <div id="payableDetailsBox" style="display:none; background:rgba(255,255,255,.28); padding:.5rem; border-radius:.35rem; margin-top:.5rem;">
-          <% if (!(paymentSummaryRows || []).length) { %>
-            <div class="text-sm">No payable items found.</div>
-          <% } else { %>
-            <% (paymentSummaryRows || []).forEach(function(row, idx){ %>
-              <div class="text-sm" style="margin-bottom:.15rem;">
-                <%= idx + 1 %>. <%= row.name || row.purpose || 'Payment Type' %>:
-                <strong>₦<%= Number(row.amount || 0).toLocaleString() %></strong>
-                <span class="text-success">(Paid: ₦<%= Number(row.paid || 0).toLocaleString() %>)</span>
-              </div>
-            <% }) %>
-          <% } %>
-        </div>
-
-        <div id="paidDetailsBox" style="display:none; background:rgba(255,255,255,.28); padding:.5rem; border-radius:.35rem; margin-top:.5rem;">
-          <div class="text-sm">School: <strong><%= Number((paymentsBreakdown && paymentsBreakdown.school) || 0).toLocaleString() %></strong></div>
-          <div class="text-sm">Faculty Due: <strong><%= Number((paymentsBreakdown && paymentsBreakdown.faculty) || 0).toLocaleString() %></strong></div>
-          <div class="text-sm">Application Fee: <strong><%= Number((paymentsBreakdown && paymentsBreakdown.application) || 0).toLocaleString() %></strong></div>
-          <div class="text-sm mt-1">
-            <a href="/student/payments/history" class="text-dark"><strong>Open Full Payment History</strong></a>
-          </div>
-        </div>
+        <div class="payment-total-line"><span>Total Payable</span><strong>₦<%= payableTotal.toLocaleString() %></strong></div>
+        <div class="payment-total-line"><span>Total Paid</span><strong class="text-success">₦<%= paid.toLocaleString() %></strong></div>
+        <div class="payment-total-line"><span>Outstanding</span><strong class="<%= outstandingTotal > 0 ? 'text-danger' : 'text-success' %>">₦<%= outstandingTotal.toLocaleString() %></strong></div>
+        <button type="button" class="btn btn-sm btn-light font-weight-bold breakdown-button mt-2"
+          data-toggle="modal" data-target="#studentFeeBreakdownModal">
+          <i class="fas fa-list-ul mr-1"></i>View/Pay Breakdown
+        </button>
       </div>
       <div class="icon"><i class="fas fa-wallet"></i></div>
     </div>
@@ -272,6 +189,64 @@ if (avatarSource) {
         <p class="mb-0 text-sm">(<%= sess.name %>)</p>
       </div>
       <div class="icon"><i class="fas fa-book"></i></div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="studentFeeBreakdownModal" tabindex="-1" role="dialog" aria-labelledby="studentFeeBreakdownTitle" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-white" style="background:#7a1f3d;">
+        <div>
+          <h5 class="modal-title" id="studentFeeBreakdownTitle"><i class="fas fa-wallet mr-2"></i>Fee Payable Breakdown</h5>
+          <small><%= sess.name %> · Select the particular fee you want to pay</small>
+        </div>
+        <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+      </div>
+      <div class="modal-body">
+        <div class="fee-breakdown-summary mb-3">
+          <div><span>School</span><strong>₦<%= Number(payableCategories.school || 0).toLocaleString() %></strong></div>
+          <div><span>Faculty Due</span><strong>₦<%= Number(payableCategories.faculty || 0).toLocaleString() %></strong></div>
+          <div><span>Application Fee</span><strong>₦<%= Number(payableCategories.application || 0).toLocaleString() %></strong></div>
+        </div>
+
+        <% if (!feeRows.length) { %>
+          <div class="alert alert-light border mb-0">No payable fees are currently configured for you.</div>
+        <% } else { %>
+          <div class="table-responsive">
+            <table class="table table-striped fee-breakdown-table mb-0">
+              <thead class="thead-light"><tr><th>Payment Type</th><th class="text-right">Payable</th><th class="text-right">Paid</th><th class="text-right">Outstanding</th><th class="text-right">Action</th></tr></thead>
+              <tbody>
+                <% feeRows.forEach(function(row) { const rowOutstanding=Number(row.outstanding || 0); %>
+                  <tr>
+                    <td>
+                      <strong><%= row.name || row.purpose || 'Payment Type' %></strong>
+                      <% if (row.is_late_payment_charge) { %><span class="badge badge-danger ml-1">Late charge</span><% } %>
+                      <% if (row.purpose && row.purpose !== row.name) { %><div class="small text-muted"><%= row.purpose %></div><% } %>
+                    </td>
+                    <td class="text-right text-nowrap">₦<%= Number(row.amount || 0).toLocaleString() %></td>
+                    <td class="text-right text-success text-nowrap">₦<%= Number(row.paid || 0).toLocaleString() %></td>
+                    <td class="text-right font-weight-bold text-nowrap <%= rowOutstanding > 0 ? 'text-danger' : 'text-success' %>">₦<%= rowOutstanding.toLocaleString() %></td>
+                    <td class="text-right text-nowrap">
+                      <% if (rowOutstanding > 0 && Number(row.payment_type_id || 0) > 0) { %>
+                        <a class="btn btn-sm btn-success" href="/payment?from=student-dashboard&payment_type_id=<%= encodeURIComponent(row.payment_type_id) %>&dashboard_amount=<%= encodeURIComponent(rowOutstanding) %>&dashboard_bucket=ITEM">Pay Now</a>
+                      <% } else if (rowOutstanding <= 0) { %>
+                        <span class="badge badge-success px-2 py-2">Paid</span>
+                      <% } else { %>
+                        <span class="text-muted small">Contact Bursary</span>
+                      <% } %>
+                    </td>
+                  </tr>
+                <% }); %>
+              </tbody>
+            </table>
+          </div>
+        <% } %>
+      </div>
+      <div class="modal-footer justify-content-between">
+        <a href="/student/payments/history" class="btn btn-outline-secondary btn-sm"><i class="fas fa-history mr-1"></i>Payment History</a>
+        <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+      </div>
     </div>
   </div>
 </div>
