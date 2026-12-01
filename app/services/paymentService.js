@@ -37,17 +37,15 @@ async function paymentIdentityAliases(payeeId) {
          pu.username,
          pu.matric_number,
          pu.phone AS public_phone,
-         sp.matric_number AS profile_matric_number,
          sp.phone AS profile_phone
        FROM public_users pu
        LEFT JOIN student_profiles sp ON sp.user_id = pu.id
        WHERE pu.username = ?
           OR pu.matric_number = ?
           OR CAST(pu.id AS CHAR) = ?
-          OR sp.matric_number = ?
           OR sp.phone = ?
        LIMIT 1`,
-      [supplied, supplied, supplied, supplied, supplied],
+      [supplied, supplied, supplied, supplied],
     ),
   );
 
@@ -60,7 +58,6 @@ async function paymentIdentityAliases(payeeId) {
         profile.username,
         profile.matric_number,
         profile.public_phone,
-        profile.profile_matric_number,
         profile.profile_phone,
       ]
         .map((value) => String(value || "").trim())
