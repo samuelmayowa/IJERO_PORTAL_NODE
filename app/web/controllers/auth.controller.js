@@ -6,6 +6,7 @@ import { listStudentScopedPaymentTypes } from "../../services/studentPaymentScop
 import { listApplicableLatePaymentCharges } from "../../services/latePaymentChargeService.js";
 import { getStudentFeeBalance } from "../../services/studentFeeBalanceService.js";
 import { ensureMatriculationForPublicUser } from "../../services/matriculationService.js";
+import { listStudentDeadlineCountdowns } from "../../services/deadlineCountdownService.js";
 
 /** Render login page */
 export function showLogin(_req, res) {
@@ -935,6 +936,52 @@ export async function studentDashboard(req, res) {
     req.session.portalAnnouncementPopups={...(req.session.portalAnnouncementPopups||{}),student:true};
   }
 
+  let deadlineCountdowns = [];
+  try {
+    deadlineCountdowns = await listStudentDeadlineCountdowns({
+      studentId,
+      publicUser,
+      currentSessionId: currentSession?.id,
+      semesterKey,
+    });
+
+    const appliedLateRuleIds = new Set(
+      (paymentSummaryRows || [])
+        .filter((row) => row.is_late_payment_charge)
+        .map((row) => Number(row.late_fee_rule_id || 0))
+        .filter(Boolean),
+    );
+
+    deadlineCountdowns = deadlineCountdowns.map((countdown) => {
+      const expired = Number(countdown.deadlineEpochMs || 0) <= Date.now();
+      if (
+        expired &&
+        countdown.type === "SCHOOL_FEES" &&
+        !appliedLateRuleIds.has(Number(countdown.id))
+      ) {
+        return {
+          ...countdown,
+          penaltyAmount: 0,
+          penaltyText: "This deadline has expired, but your payment record did not attract the late-payment charge.",
+        };
+      }
+      if (
+        expired &&
+        countdown.type === "COURSE_REGISTRATION" &&
+        totalRegisteredCourses > 0
+      ) {
+        return {
+          ...countdown,
+          penaltyAmount: 0,
+          penaltyText: "This deadline has expired, and your course registration is already recorded.",
+        };
+      }
+      return countdown;
+    });
+  } catch (err) {
+    console.error("Error loading student deadline countdowns:", err);
+  }
+
   return res.render("pages/student-dashboard", {
     layout: "layouts/adminlte",
     _role: "student",
@@ -960,6 +1007,7 @@ export async function studentDashboard(req, res) {
     totalRegisteredCourses,
     recentCourseRegistrations,
     recentAttendance,
+    deadlineCountdowns,
     announcements: dashboardAnnouncements,
     dashboardAnnouncement,
   });
