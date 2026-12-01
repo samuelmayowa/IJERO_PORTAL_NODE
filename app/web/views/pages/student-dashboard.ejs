@@ -209,7 +209,10 @@ if (avatarSource) {
     const item=items[index], deadline=Number(item.deadlineEpochMs||0);
     document.getElementById('deadlineTitle').textContent=item.title||(item.type==='COURSE_REGISTRATION'?'Course Registration Closure':'School Fees Payment Closure');
     document.getElementById('deadlineKicker').textContent=item.type==='COURSE_REGISTRATION'?'Course Registration Closure':'School Fees Payment Closure';
-    document.getElementById('deadlineDate').textContent='Deadline: '+new Date(deadline).toLocaleString('en-NG',{dateStyle:'full',timeStyle:'short'});
+    document.getElementById('deadlineDate').textContent='Deadline: '+new Date(deadline).toLocaleString('en-GB',{
+      weekday:'long',day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit',
+      hourCycle:'h23',timeZone:'UTC'
+    });
     document.getElementById('deadlineInfo').textContent=item.details||'Please complete the required action before the countdown expires.';
     const penalty=[item.penaltyText,Number(item.penaltyAmount)>0?'Penalty: '+money(item.penaltyAmount):''].filter(Boolean).join('\n');
     const penaltyBox=document.getElementById('deadlinePenalty'); penaltyBox.textContent=penalty; penaltyBox.style.display=penalty?'block':'none';
