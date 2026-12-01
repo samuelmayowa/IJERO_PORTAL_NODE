@@ -188,7 +188,7 @@ r.get("/application-forms/:id/edit", applicationFormRoles, editApplicationForm);
 r.post("/application-forms/:id/update", applicationFormRoles, updateApplicationForm);
 r.post("/application-forms/:id/status", applicationFormRoles, setApplicationFormStatus);
 
-// Late payment charge rules - admin only, no student payable impact yet
+// Student deadline countdowns and automatic late-payment penalties
 r.get("/late-payment-charges", financeRoles, listLatePaymentCharges);
 r.post("/late-payment-charges", adminOnly, createLatePaymentCharge);
 r.get("/late-payment-charges/:id/edit", adminOnly, editLatePaymentCharge);

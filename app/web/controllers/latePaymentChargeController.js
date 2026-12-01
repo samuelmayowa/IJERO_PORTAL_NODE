@@ -1,4 +1,5 @@
 import db from "../../core/db.js";
+import { ensureDeadlineCountdownSchema } from "../../services/deadlineCountdownService.js";
 
 function toRows(x) {
   if (Array.isArray(x) && Array.isArray(x[0])) return x[0];
@@ -106,6 +107,7 @@ async function loadLookups() {
 }
 
 async function loadRules() {
+  await ensureDeadlineCountdownSchema();
   const [rows] = await db.query(
     `
       SELECT
@@ -136,6 +138,7 @@ async function loadRules() {
 }
 
 async function loadRule(id) {
+  await ensureDeadlineCountdownSchema();
   const [rows] = await db.query(
     `SELECT * FROM tuition_late_fee_rules WHERE id = ? LIMIT 1`,
     [id]
@@ -159,6 +162,9 @@ function readPayload(req) {
 
   const payload = {
     title: clean(body.title),
+    countdown_type: ["SCHOOL_FEES", "COURSE_REGISTRATION"].includes(clean(body.countdown_type).toUpperCase())
+      ? clean(body.countdown_type).toUpperCase()
+      : "SCHOOL_FEES",
     session_id: Number(body.session_id || 0),
     semester: normalizeSemester(body.semester),
     deadline_at: clean(body.deadline_at),
@@ -170,6 +176,9 @@ function readPayload(req) {
     programme_id:
       scopeType === "PROGRAMME" ? Number(body.programme_id || 0) || null : null,
     notice_message: clean(body.notice_message),
+    details_text: clean(body.details_text),
+    penalty_text: clean(body.penalty_text),
+    show_countdown: body.show_countdown === "1" || body.show_countdown === "on" ? 1 : 0,
     is_active: body.is_active === "1" || body.is_active === "on" ? 1 : 0,
     payment_type_ids: asArray(body.payment_type_ids)
       .map((v) => Number(v))
@@ -186,8 +195,8 @@ function validatePayload(payload) {
     return "Semester must be All, First or Second.";
   }
   if (!payload.deadline_at) return "Deadline date/time is required.";
-  if (payload.amount <= 0) return "Late payment charge amount must be greater than zero.";
-  if (!payload.payment_type_ids.length) {
+  if (payload.countdown_type === "SCHOOL_FEES" && payload.amount <= 0) return "Late payment charge amount must be greater than zero.";
+  if (payload.countdown_type === "SCHOOL_FEES" && !payload.payment_type_ids.length) {
     return "Select at least one affected payment type.";
   }
   if (payload.scope_type === "SCHOOL" && !payload.school_id) {
@@ -225,13 +234,14 @@ async function savePaymentTypeLinks(ruleId, paymentTypeIds) {
 export async function listLatePaymentCharges(req, res, next) {
   try {
     if (!requireAdmin(req, res)) return;
+    await ensureDeadlineCountdownSchema();
 
     const lookups = await loadLookups();
     const rules = await loadRules();
 
     res.render("payment/late-payment-charges", {
-      title: "Late Payment Charges",
-      pageTitle: "Late Payment Charges",
+      title: "Deadline Countdowns",
+      pageTitle: "Deadline Countdowns",
       messages: flashMessages(req),
       notice: actionNotice(req),
       rules,
@@ -259,8 +269,8 @@ export async function editLatePaymentCharge(req, res, next) {
     const rules = await loadRules();
 
     res.render("payment/late-payment-charges", {
-      title: "Edit Late Payment Charge",
-      pageTitle: "Edit Late Payment Charge",
+      title: "Edit Deadline Countdown",
+      pageTitle: "Edit Deadline Countdown",
       messages: flashMessages(req),
       notice: actionNotice(req),
       rules,
@@ -275,6 +285,7 @@ export async function editLatePaymentCharge(req, res, next) {
 export async function createLatePaymentCharge(req, res, next) {
   try {
     if (!requireAdmin(req, res)) return;
+    await ensureDeadlineCountdownSchema();
 
     const payload = readPayload(req);
     const error = validatePayload(payload);
@@ -291,6 +302,7 @@ export async function createLatePaymentCharge(req, res, next) {
         INSERT INTO tuition_late_fee_rules
           (
             title,
+            countdown_type,
             session_id,
             semester,
             deadline_at,
@@ -300,13 +312,17 @@ export async function createLatePaymentCharge(req, res, next) {
             department_id,
             programme_id,
             notice_message,
+            details_text,
+            penalty_text,
+            show_countdown,
             is_active,
             created_by
           )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `,
       [
         payload.title,
+        payload.countdown_type,
         payload.session_id,
         payload.semester,
         payload.deadline_at,
@@ -316,6 +332,9 @@ export async function createLatePaymentCharge(req, res, next) {
         payload.department_id,
         payload.programme_id,
         payload.notice_message || null,
+        payload.details_text || null,
+        payload.penalty_text || null,
+        payload.show_countdown,
         payload.is_active,
         staff?.id || null,
       ]
@@ -332,6 +351,7 @@ export async function createLatePaymentCharge(req, res, next) {
 export async function updateLatePaymentCharge(req, res, next) {
   try {
     if (!requireAdmin(req, res)) return;
+    await ensureDeadlineCountdownSchema();
 
     const id = Number(req.params.id || 0);
     const existing = await loadRule(id);
@@ -354,6 +374,7 @@ export async function updateLatePaymentCharge(req, res, next) {
         UPDATE tuition_late_fee_rules
         SET
           title = ?,
+          countdown_type = ?,
           session_id = ?,
           semester = ?,
           deadline_at = ?,
@@ -363,11 +384,15 @@ export async function updateLatePaymentCharge(req, res, next) {
           department_id = ?,
           programme_id = ?,
           notice_message = ?,
+          details_text = ?,
+          penalty_text = ?,
+          show_countdown = ?,
           is_active = ?
         WHERE id = ?
       `,
       [
         payload.title,
+        payload.countdown_type,
         payload.session_id,
         payload.semester,
         payload.deadline_at,
@@ -377,6 +402,9 @@ export async function updateLatePaymentCharge(req, res, next) {
         payload.department_id,
         payload.programme_id,
         payload.notice_message || null,
+        payload.details_text || null,
+        payload.penalty_text || null,
+        payload.show_countdown,
         payload.is_active,
         id,
       ]

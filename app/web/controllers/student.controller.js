@@ -2,6 +2,7 @@ import { pool } from "../../core/db.js";
 import { listStudentScopedPaymentTypes } from "../../services/studentPaymentScopeResolver.js";
 import { listApplicableLatePaymentCharges } from "../../services/latePaymentChargeService.js";
 import { getStudentFeeBalance } from "../../services/studentFeeBalanceService.js";
+import { listStudentDeadlineCountdowns } from "../../services/deadlineCountdownService.js";
 
 /**
  * Small schema helper (prevents crashing if courses table columns differ:
@@ -154,6 +155,7 @@ export async function dashboard(req, res) {
   let payableBreakdown = { school: 0, faculty: 0, application: 0 };
   let paymentSummaryRows = [];
   let recentPayments = [];
+  let deadlineCountdowns = [];
 
   try {
     const cur = await getCurrentSessionAndSemester();
@@ -415,6 +417,49 @@ export async function dashboard(req, res) {
     console.error("Error calculating itemised student fee balance:", err);
   }
 
+  try {
+    deadlineCountdowns = await listStudentDeadlineCountdowns({
+      studentId,
+      publicUser,
+      currentSessionId: currentSession?.id,
+      semesterKey,
+    });
+    const appliedLateRuleIds = new Set(
+      (paymentSummaryRows || [])
+        .filter((row) => row.is_late_payment_charge)
+        .map((row) => Number(row.late_fee_rule_id || 0))
+        .filter(Boolean),
+    );
+    deadlineCountdowns = deadlineCountdowns.map((countdown) => {
+      const expired = Number(countdown.deadlineEpochMs || 0) <= Date.now();
+      if (
+        expired &&
+        countdown.type === "SCHOOL_FEES" &&
+        !appliedLateRuleIds.has(Number(countdown.id))
+      ) {
+        return {
+          ...countdown,
+          penaltyAmount: 0,
+          penaltyText: "This deadline has expired, but your payment record did not attract the late-payment charge.",
+        };
+      }
+      if (
+        expired &&
+        countdown.type === "COURSE_REGISTRATION" &&
+        totalRegisteredCourses > 0
+      ) {
+        return {
+          ...countdown,
+          penaltyAmount: 0,
+          penaltyText: "This deadline has expired, and your course registration is already recorded.",
+        };
+      }
+      return countdown;
+    });
+  } catch (err) {
+    console.error("Error loading student deadline countdowns:", err);
+  }
+
   res.render("pages/student", {
     title: "Student Dashboard",
     pageTitle: "Dashboard",
@@ -443,6 +488,7 @@ export async function dashboard(req, res) {
     payableBreakdown,
     paymentSummaryRows,
     recentPayments,
+    deadlineCountdowns,
   });
 }
 

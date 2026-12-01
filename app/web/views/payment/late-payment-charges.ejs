@@ -2,12 +2,12 @@
   <div class="container-fluid">
     <div class="row mb-2">
       <div class="col-sm-8">
-        <h1><i class="fas fa-clock mr-2"></i>Late Payment Charges</h1>
+        <h1><i class="fas fa-hourglass-half mr-2"></i>Deadline Countdowns &amp; Penalties</h1>
       </div>
       <div class="col-sm-4">
         <ol class="breadcrumb float-sm-right">
           <li class="breadcrumb-item"><a href="/staff/dashboard">Dashboard</a></li>
-          <li class="breadcrumb-item active">Late Payment Charges</li>
+          <li class="breadcrumb-item active">Deadline Countdowns</li>
         </ol>
       </div>
     </div>
@@ -32,7 +32,7 @@
     <div class="card">
       <div class="card-header bg-primary text-white">
         <h3 class="card-title m-0">
-          <%= editing ? 'Edit Late Payment Charge Rule' : 'Create Late Payment Charge Rule' %>
+          <%= editing ? 'Edit Countdown' : 'Create Countdown' %>
         </h3>
       </div>
 
@@ -40,7 +40,7 @@
         <% if (csrfToken) { %><input type="hidden" name="_csrf" value="<%= csrfToken %>"><% } %>
         <div class="card-body">
           <div class="row">
-            <div class="form-group col-md-6">
+            <div class="form-group col-md-4">
               <label>Title</label>
               <input
                 type="text"
@@ -50,6 +50,14 @@
                 value="<%= editing ? editing.title : '' %>"
                 placeholder="e.g. 2025/2026 First Semester Tuition Late Charge"
               >
+            </div>
+
+            <div class="form-group col-md-2">
+              <label>Countdown For</label>
+              <select name="countdown_type" id="countdownType" class="form-control">
+                <option value="SCHOOL_FEES" <%= !editing || editing.countdown_type === 'SCHOOL_FEES' ? 'selected' : '' %>>School Fees Payment</option>
+                <option value="COURSE_REGISTRATION" <%= editing && editing.countdown_type === 'COURSE_REGISTRATION' ? 'selected' : '' %>>Course Registration</option>
+              </select>
             </div>
 
             <div class="form-group col-md-3">
@@ -87,14 +95,13 @@
             </div>
 
             <div class="form-group col-md-3">
-              <label>Late Charge Amount (₦)</label>
+              <label>Penalty Amount (₦)</label>
               <input
                 type="number"
                 step="0.01"
                 min="0"
                 name="amount"
                 class="form-control"
-                required
                 value="<%= editing ? Number(editing.amount || 0) : '' %>"
               >
             </div>
@@ -154,7 +161,7 @@
               </select>
             </div>
 
-            <div class="form-group col-md-12">
+            <div class="form-group col-md-12 payment-rule-fields">
               <label>Affected Payment Types</label>
               <div class="border rounded p-2" style="max-height:260px; overflow:auto;">
                 <% const selectedPaymentTypeIds = new Set((editing && editing.payment_type_ids ? editing.payment_type_ids : []).map(Number)); %>
@@ -174,6 +181,16 @@
               <small class="text-muted">Only the selected payment type(s) will be affected later. Other payments remain untouched.</small>
             </div>
 
+            <div class="form-group col-md-6">
+              <label>Countdown Details</label>
+              <textarea name="details_text" class="form-control" rows="4" placeholder="Information students should read before the deadline"><%= editing ? (editing.details_text || '') : '' %></textarea>
+            </div>
+
+            <div class="form-group col-md-6">
+              <label>Penalty Information</label>
+              <textarea name="penalty_text" class="form-control" rows="4" placeholder="Explain what happens after the countdown expires"><%= editing ? (editing.penalty_text || '') : '' %></textarea>
+            </div>
+
             <div class="form-group col-md-12">
               <label>Notice Message</label>
               <textarea
@@ -183,13 +200,19 @@
                 placeholder="Optional custom notice shown to users before/after the deadline"
               ><%= editing ? (editing.notice_message || '') : '' %></textarea>
             </div>
+            <div class="form-group col-md-12">
+              <div class="custom-control custom-switch">
+                <input type="checkbox" class="custom-control-input" id="showCountdown" name="show_countdown" value="1" <%= !editing || Number(editing.show_countdown) === 1 ? 'checked' : '' %>>
+                <label class="custom-control-label" for="showCountdown">Show this countdown modal to matching students</label>
+              </div>
+            </div>
           </div>
         </div>
 
         <div class="card-footer">
           <button class="btn btn-primary">
             <i class="fas fa-save mr-1"></i>
-            <%= editing ? 'Update Rule' : 'Create Rule' %>
+            <%= editing ? 'Update Countdown' : 'Create Countdown' %>
           </button>
 
           <% if (editing) { %>
@@ -201,7 +224,7 @@
 
     <div class="card" id="configured-rules">
       <div class="card-header">
-        <h3 class="card-title m-0">Configured Late Payment Rules</h3>
+        <h3 class="card-title m-0">Configured Countdowns</h3>
       </div>
 
       <div class="card-body table-responsive p-0">
@@ -209,6 +232,7 @@
           <thead>
             <tr>
               <th>Title</th>
+              <th>Type</th>
               <th>Session</th>
               <th>Semester</th>
               <th>Deadline</th>
@@ -224,6 +248,7 @@
               <% rules.forEach((rule) => { %>
                 <tr>
                   <td><%= rule.title %></td>
+                  <td><%= rule.countdown_type === 'COURSE_REGISTRATION' ? 'Course Registration' : 'School Fees' %></td>
                   <td><%= rule.session_name || rule.session_id %></td>
                   <td><%= rule.semester %></td>
                   <td><%= rule.deadline_at ? new Date(rule.deadline_at).toLocaleString('en-GB') : '' %></td>
@@ -259,7 +284,7 @@
               <% }) %>
             <% } else { %>
               <tr>
-                <td colspan="9" class="text-center text-muted p-4">No late payment charge rule configured yet.</td>
+                <td colspan="10" class="text-center text-muted p-4">No countdown configured yet.</td>
               </tr>
             <% } %>
           </tbody>
@@ -272,6 +297,11 @@
 
 <script>
 (function () {
+  function refreshCountdownType() {
+    const isFees = document.getElementById('countdownType').value === 'SCHOOL_FEES';
+    document.querySelectorAll('.payment-rule-fields').forEach((el) => { el.style.display = isFees ? '' : 'none'; });
+    document.querySelector('[name="amount"]').required = isFees;
+  }
   function refreshScopeFields() {
     var selected = document.getElementById('scopeType').value;
     document.querySelectorAll('.scope-field').forEach(function (el) {
@@ -282,5 +312,7 @@
 
   document.getElementById('scopeType').addEventListener('change', refreshScopeFields);
   refreshScopeFields();
+  refreshCountdownType();
+  document.getElementById('countdownType').addEventListener('change', refreshCountdownType);
 })();
 </script>

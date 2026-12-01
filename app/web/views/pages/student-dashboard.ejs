@@ -155,6 +155,84 @@ if (avatarSource) {
   </div>
 </div>
 
+<% const countdownItems = typeof deadlineCountdowns !== 'undefined' && Array.isArray(deadlineCountdowns) ? deadlineCountdowns : []; const countdownJson = JSON.stringify(countdownItems).replace(/</g, '\\u003c'); %>
+<% if (countdownItems.length) { %>
+<style>
+  .deadline-overlay{position:fixed;inset:0;background:rgba(18,24,29,.72);backdrop-filter:blur(5px);z-index:2050;display:none;align-items:center;justify-content:center;padding:18px}
+  .deadline-modal{width:min(760px,100%);overflow:hidden;border-radius:24px;background:#fff;box-shadow:0 26px 80px rgba(0,0,0,.35)}
+  .deadline-hero{position:relative;padding:30px;background:linear-gradient(135deg,#5b1027,#8b2446);color:#fff;text-align:center}
+  .deadline-close{position:absolute;right:18px;top:14px;border:0;background:rgba(255,255,255,.16);color:#fff;width:36px;height:36px;border-radius:50%;font-size:22px}
+  .deadline-kicker{text-transform:uppercase;letter-spacing:.18em;font-size:.72rem;font-weight:800;opacity:.8}
+  .deadline-title{font-size:clamp(1.35rem,4vw,2rem);font-weight:800;margin:8px 40px 22px}
+  .deadline-clock{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;max-width:600px;margin:auto}
+  .deadline-unit{background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.22);border-radius:16px;padding:14px 6px}
+  .deadline-number{display:block;font:800 clamp(1.65rem,6vw,3rem)/1 ui-monospace,SFMono-Regular,Menlo,monospace}
+  .deadline-label{display:block;margin-top:7px;font-size:.68rem;letter-spacing:.12em;font-weight:700}
+  .deadline-expired{display:none;font-size:clamp(1.6rem,6vw,2.6rem);font-weight:900;letter-spacing:.06em}
+  .deadline-body{padding:22px 26px}
+  .deadline-date{text-align:center;color:#5f6872;font-weight:600;margin-bottom:16px}
+  .deadline-details-btn{width:100%;display:flex;justify-content:space-between;align-items:center;border:1px solid #ead4dc;background:#fff7fa;color:#5b1027;border-radius:12px;padding:13px 15px;font-weight:800}
+  .deadline-details{display:none;padding:16px 4px 2px;color:#3f4750;white-space:pre-line}
+  .deadline-penalty{margin-top:12px;border-left:4px solid #8b2446;background:#fff4f6;padding:12px 14px;border-radius:8px;color:#5b1027}
+  .deadline-nav{display:flex;align-items:center;justify-content:space-between;margin-top:18px}
+  .deadline-nav button{border:0;border-radius:10px;padding:9px 15px;background:#e9ecef;color:#343a40;font-weight:700}
+  .deadline-dots{display:flex;gap:6px}.deadline-dot{width:9px;height:9px;border-radius:50%;background:#d4c0c7}.deadline-dot.active{background:#7a1938}
+  @media(max-width:540px){.deadline-clock{grid-template-columns:repeat(2,1fr)}.deadline-hero{padding:26px 18px}.deadline-body{padding:18px}}
+</style>
+<div class="deadline-overlay" id="deadlineOverlay" role="dialog" aria-modal="true" aria-labelledby="deadlineTitle">
+  <div class="deadline-modal">
+    <div class="deadline-hero">
+      <button class="deadline-close" id="deadlineClose" aria-label="Close">&times;</button>
+      <div class="deadline-kicker" id="deadlineKicker">Important deadline</div>
+      <div class="deadline-title" id="deadlineTitle"></div>
+      <div class="deadline-clock" id="deadlineClock">
+        <% ['Days','Hours','Minutes','Seconds'].forEach((label) => { %><div class="deadline-unit"><span class="deadline-number">00</span><span class="deadline-label"><%= label.toUpperCase() %></span></div><% }) %>
+      </div>
+      <div class="deadline-expired" id="deadlineExpired">DEADLINE EXPIRED</div>
+    </div>
+    <div class="deadline-body">
+      <div class="deadline-date" id="deadlineDate"></div>
+      <button class="deadline-details-btn" id="deadlineDetailsBtn" type="button"><span>Details &amp; Penalty Information</span><span id="deadlineChevron">&#9662;</span></button>
+      <div class="deadline-details" id="deadlineDetails"><div id="deadlineInfo"></div><div class="deadline-penalty" id="deadlinePenalty"></div></div>
+      <div class="deadline-nav" id="deadlineNav"><button type="button" id="deadlinePrev">Previous</button><div class="deadline-dots" id="deadlineDots"></div><button type="button" id="deadlineNext">Next</button></div>
+    </div>
+  </div>
+</div>
+<script>
+(function(){
+  const items=<%- countdownJson %>;
+  if(!items.length)return;
+  const overlay=document.getElementById('deadlineOverlay'), numbers=[...document.querySelectorAll('.deadline-number')];
+  let index=0,timer=null;
+  const money=n=>'₦'+Number(n||0).toLocaleString('en-NG');
+  function render(){
+    const item=items[index], deadline=Number(item.deadlineEpochMs||0);
+    document.getElementById('deadlineTitle').textContent=item.title||(item.type==='COURSE_REGISTRATION'?'Course Registration Closure':'School Fees Payment Closure');
+    document.getElementById('deadlineKicker').textContent=item.type==='COURSE_REGISTRATION'?'Course Registration Closure':'School Fees Payment Closure';
+    document.getElementById('deadlineDate').textContent='Deadline: '+new Date(deadline).toLocaleString('en-NG',{dateStyle:'full',timeStyle:'short'});
+    document.getElementById('deadlineInfo').textContent=item.details||'Please complete the required action before the countdown expires.';
+    const penalty=[item.penaltyText,Number(item.penaltyAmount)>0?'Penalty: '+money(item.penaltyAmount):''].filter(Boolean).join('\n');
+    const penaltyBox=document.getElementById('deadlinePenalty'); penaltyBox.textContent=penalty; penaltyBox.style.display=penalty?'block':'none';
+    document.getElementById('deadlineDots').innerHTML=items.map((_,i)=>'<span class="deadline-dot '+(i===index?'active':'')+'"></span>').join('');
+    document.getElementById('deadlineNav').style.display=items.length>1?'flex':'none';
+    tick(); clearInterval(timer); timer=setInterval(tick,1000);
+  }
+  function tick(){
+    const remaining=Math.max(0,Number(items[index].deadlineEpochMs||0)-Date.now()), expired=remaining<=0;
+    const values=[Math.floor(remaining/86400000),Math.floor(remaining/3600000)%24,Math.floor(remaining/60000)%60,Math.floor(remaining/1000)%60];
+    numbers.forEach((node,i)=>node.textContent=String(values[i]).padStart(2,'0'));
+    document.getElementById('deadlineClock').style.display=expired?'none':'grid';
+    document.getElementById('deadlineExpired').style.display=expired?'block':'none';
+  }
+  document.getElementById('deadlineClose').onclick=()=>{overlay.style.display='none';clearInterval(timer)};
+  document.getElementById('deadlineDetailsBtn').onclick=()=>{const box=document.getElementById('deadlineDetails'),open=box.style.display==='block';box.style.display=open?'none':'block';document.getElementById('deadlineChevron').innerHTML=open?'&#9662;':'&#9652;'};
+  document.getElementById('deadlinePrev').onclick=()=>{index=(index-1+items.length)%items.length;render()};
+  document.getElementById('deadlineNext').onclick=()=>{index=(index+1)%items.length;render()};
+  overlay.style.display='flex';render();
+})();
+</script>
+<% } %>
+
 <!-- Top summary boxes -->
 <div class="row">
   <div class="col-lg-3 col-6">
