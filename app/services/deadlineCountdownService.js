@@ -12,7 +12,9 @@ export async function ensureDeadlineCountdownSchema() {
       if (!names.has("countdown_type")) additions.push(`ADD COLUMN countdown_type ENUM('SCHOOL_FEES','COURSE_REGISTRATION') NOT NULL DEFAULT 'SCHOOL_FEES' AFTER title`);
       if (!names.has("details_text")) additions.push(`ADD COLUMN details_text TEXT NULL AFTER notice_message`);
       if (!names.has("penalty_text")) additions.push(`ADD COLUMN penalty_text TEXT NULL AFTER details_text`);
-      if (!names.has("show_countdown")) additions.push(`ADD COLUMN show_countdown TINYINT(1) NOT NULL DEFAULT 1 AFTER penalty_text`);
+      // Existing late-fee rules stay hidden until an admin reviews their scope
+      // and explicitly enables the student countdown.
+      if (!names.has("show_countdown")) additions.push(`ADD COLUMN show_countdown TINYINT(1) NOT NULL DEFAULT 0 AFTER penalty_text`);
       if (additions.length) {
         await db.query(`ALTER TABLE tuition_late_fee_rules ${additions.join(", ")}`);
       }
