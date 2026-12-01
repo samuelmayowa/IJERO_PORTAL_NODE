@@ -216,6 +216,10 @@ if (avatarSource) {
   const items=<%- countdownJson %>;
   if(!items.length)return;
   const overlay=document.getElementById('deadlineOverlay'), numbers=[...document.querySelectorAll('.deadline-number')];
+  const dismissalKey='deadline-countdowns:'+items.map((item)=>item.id+'@'+item.deadlineEpochMs).join('|');
+  let dismissed=false;
+  try{dismissed=sessionStorage.getItem(dismissalKey)==='1'}catch(_error){}
+  if(dismissed)return;
   let index=0,timer=null;
   const money=n=>'₦'+Number(n||0).toLocaleString('en-NG');
   function render(){
@@ -245,6 +249,7 @@ if (avatarSource) {
     if(event){event.preventDefault();event.stopPropagation()}
     overlay.style.setProperty('display','none','important');
     clearInterval(timer);
+    try{sessionStorage.setItem(dismissalKey,'1')}catch(_error){}
   }
   closeButton.addEventListener('click',closeDeadline);
   closeButton.addEventListener('touchend',closeDeadline,{passive:false});
