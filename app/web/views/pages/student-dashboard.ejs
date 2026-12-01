@@ -161,7 +161,7 @@ if (avatarSource) {
   .deadline-overlay{position:fixed;inset:0;background:rgba(18,24,29,.72);backdrop-filter:blur(5px);z-index:2050;display:none;align-items:center;justify-content:center;padding:18px}
   .deadline-modal{width:min(760px,100%);max-height:calc(100dvh - 36px);overflow-y:auto;overscroll-behavior:contain;border-radius:24px;background:#fff;box-shadow:0 26px 80px rgba(0,0,0,.35)}
   .deadline-hero{position:relative;padding:30px;background:linear-gradient(135deg,#5b1027,#8b2446);color:#fff;text-align:center}
-  .deadline-close{position:absolute;right:18px;top:14px;border:0;background:rgba(255,255,255,.16);color:#fff;width:36px;height:36px;border-radius:50%;font-size:22px}
+  .deadline-close{position:absolute;right:18px;top:14px;z-index:5;border:0;background:rgba(255,255,255,.16);color:#fff;width:36px;height:36px;border-radius:50%;font-size:22px;cursor:pointer;touch-action:manipulation;pointer-events:auto}
   .deadline-kicker{text-transform:uppercase;letter-spacing:.18em;font-size:.72rem;font-weight:800;opacity:.8}
   .deadline-title{font-size:clamp(1.35rem,4vw,2rem);font-weight:800;margin:8px 40px 22px}
   .deadline-clock{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;max-width:600px;margin:auto}
@@ -195,7 +195,7 @@ if (avatarSource) {
 <div class="deadline-overlay" id="deadlineOverlay" role="dialog" aria-modal="true" aria-labelledby="deadlineTitle">
   <div class="deadline-modal">
     <div class="deadline-hero">
-      <button class="deadline-close" id="deadlineClose" aria-label="Close">&times;</button>
+      <button type="button" class="deadline-close" id="deadlineClose" aria-label="Close countdown">&times;</button>
       <div class="deadline-kicker" id="deadlineKicker">Important deadline</div>
       <div class="deadline-title" id="deadlineTitle"></div>
       <div class="deadline-clock" id="deadlineClock">
@@ -240,7 +240,16 @@ if (avatarSource) {
     document.getElementById('deadlineClock').style.display=expired?'none':'grid';
     document.getElementById('deadlineExpired').style.display=expired?'block':'none';
   }
-  document.getElementById('deadlineClose').onclick=()=>{overlay.style.display='none';clearInterval(timer)};
+  const closeButton=document.getElementById('deadlineClose');
+  function closeDeadline(event){
+    if(event){event.preventDefault();event.stopPropagation()}
+    overlay.style.setProperty('display','none','important');
+    clearInterval(timer);
+  }
+  closeButton.addEventListener('click',closeDeadline);
+  closeButton.addEventListener('touchend',closeDeadline,{passive:false});
+  overlay.addEventListener('click',(event)=>{if(event.target===overlay)closeDeadline(event)});
+  document.addEventListener('keydown',(event)=>{if(event.key==='Escape')closeDeadline(event)});
   document.getElementById('deadlineDetailsBtn').onclick=()=>{const box=document.getElementById('deadlineDetails'),open=box.style.display==='block';box.style.display=open?'none':'block';document.getElementById('deadlineChevron').innerHTML=open?'&#9662;':'&#9652;'};
   document.getElementById('deadlinePrev').onclick=()=>{index=(index-1+items.length)%items.length;render()};
   document.getElementById('deadlineNext').onclick=()=>{index=(index+1)%items.length;render()};
