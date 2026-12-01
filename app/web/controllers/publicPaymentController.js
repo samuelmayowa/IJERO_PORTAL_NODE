@@ -722,8 +722,23 @@ export async function paymentForm(req, res, next) {
       req.session?.applicantProfile?.phone ||
       "";
 
-    const dashboardPortalCharge =
-      dashboardBucket === "40" ? 0 : Number(selectedType?.portal_charge || 0);
+    const dashboardPayeeId =
+      publicUser?.matric_number ||
+      publicUser?.username ||
+      guessedPhone ||
+      "";
+    let dashboardPortalCharge = Number(selectedType?.portal_charge || 0);
+    let portalChargeAlreadyPaid = false;
+
+    if (from === "student-dashboard" && selectedType && dashboardPayeeId) {
+      const chargeResolution = await svc.resolvePortalChargeOnce({
+        paymentType: selectedType,
+        payeeId: dashboardPayeeId,
+        requestedCharge: dashboardPortalCharge,
+      });
+      dashboardPortalCharge = chargeResolution.portalCharge;
+      portalChargeAlreadyPaid = chargeResolution.alreadyPaid;
+    }
 
     const prefill =
       applicationInvoice && selectedType
@@ -772,17 +787,15 @@ export async function paymentForm(req, res, next) {
                 selectedType.purpose ||
                 selectedType.name ||
                 "",
-              payee_id:
-                publicUser?.matric_number ||
-                publicUser?.username ||
-                guessedPhone ||
-                "",
+              payee_id: dashboardPayeeId,
               payee_fullname:
                 publicUser?.full_name || "",
               payee_email: guessedEmail,
               payee_phone: guessedPhone,
               dashboard_bucket:
                 dashboardBucket,
+              portal_charge_already_paid:
+                portalChargeAlreadyPaid,
             }
           : null;
 
@@ -824,10 +837,21 @@ export async function fetchType(req, res, next) {
     const id = Number(req.params.id);
     const row = await svc.getPaymentType(id);
     if (!row) return res.status(404).json({ error: "Not found" });
+    const publicUser = req.session?.publicUser || null;
+    const payeeId =
+      publicUser?.matric_number || publicUser?.username || "";
+    const chargeResolution = payeeId
+      ? await svc.resolvePortalChargeOnce({
+          paymentType: row,
+          payeeId,
+          requestedCharge: row.portal_charge,
+        })
+      : { portalCharge: Number(row.portal_charge || 0), alreadyPaid: false };
     res.json({
       id: row.id,
       amount: row.amount,
-      portal_charge: row.portal_charge,
+      portal_charge: chargeResolution.portalCharge,
+      portal_charge_already_paid: chargeResolution.alreadyPaid,
       name: row.name,
       purpose: row.purpose,
     });

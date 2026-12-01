@@ -12,6 +12,109 @@ function toRows(x) {
 }
 const rand = (n = 5) => crypto.randomBytes(n).toString("hex").slice(0, n);
 
+export function isSchoolFeePaymentType(paymentType) {
+  const text = `${paymentType?.name || ""} ${paymentType?.purpose || ""}`;
+  return /\b(?:school\s*fees?|tuition(?:\s*fees?)?)\b/i.test(text);
+}
+
+async function currentSessionId() {
+  const rows = toRows(
+    await db.query(
+      `SELECT id FROM sessions WHERE is_current = 1 ORDER BY id DESC LIMIT 1`,
+    ),
+  );
+  return Number(rows[0]?.id || 0) || null;
+}
+
+async function paymentIdentityAliases(payeeId) {
+  const supplied = String(payeeId || "").trim();
+  if (!supplied) return [];
+
+  const profiles = toRows(
+    await db.query(
+      `SELECT
+         pu.id,
+         pu.username,
+         pu.matric_number,
+         pu.phone AS public_phone,
+         sp.matric_number AS profile_matric_number,
+         sp.phone AS profile_phone
+       FROM public_users pu
+       LEFT JOIN student_profiles sp ON sp.user_id = pu.id
+       WHERE pu.username = ?
+          OR pu.matric_number = ?
+          OR CAST(pu.id AS CHAR) = ?
+          OR sp.matric_number = ?
+          OR sp.phone = ?
+       LIMIT 1`,
+      [supplied, supplied, supplied, supplied, supplied],
+    ),
+  );
+
+  const profile = profiles[0] || {};
+  return Array.from(
+    new Set(
+      [
+        supplied,
+        profile.id ? String(profile.id) : "",
+        profile.username,
+        profile.matric_number,
+        profile.public_phone,
+        profile.profile_matric_number,
+        profile.profile_phone,
+      ]
+        .map((value) => String(value || "").trim())
+        .filter(Boolean),
+    ),
+  );
+}
+
+export async function resolvePortalChargeOnce({
+  paymentType,
+  paymentTypeId,
+  payeeId,
+  sessionId,
+  requestedCharge,
+}) {
+  const type = paymentType || (await getPaymentType(paymentTypeId));
+  const configuredCharge = Number(requestedCharge);
+  const charge =
+    Number.isFinite(configuredCharge) && configuredCharge >= 0
+      ? configuredCharge
+      : Number(type?.portal_charge || 0);
+
+  if (!type || !isSchoolFeePaymentType(type) || charge <= 0 || !String(payeeId || "").trim()) {
+    return { portalCharge: charge, alreadyPaid: false };
+  }
+
+  const effectiveSessionId = Number(sessionId || 0) || (await currentSessionId());
+  if (!effectiveSessionId) {
+    return { portalCharge: charge, alreadyPaid: false };
+  }
+
+  const payeeAliases = await paymentIdentityAliases(payeeId);
+
+  const paidRows = toRows(
+    await db.query(
+      `SELECT pi.portal_charge, pt.name, pt.purpose
+       FROM payment_invoices pi
+       LEFT JOIN payment_types pt ON pt.id = pi.payment_type_id
+       WHERE pi.payee_id IN (?)
+         AND pi.session_id = ?
+         AND UPPER(COALESCE(pi.status, '')) = 'PAID'
+         AND COALESCE(pi.portal_charge, 0) > 0`,
+      [payeeAliases, effectiveSessionId],
+    ),
+  );
+
+  const alreadyPaid = paidRows.some((row) => isSchoolFeePaymentType(row));
+  return {
+    portalCharge: alreadyPaid ? 0 : charge,
+    alreadyPaid,
+    sessionId: effectiveSessionId,
+  };
+}
+
 // --- PUBLIC PAYMENT TYPES (for the public form) ---
 export async function listActivePaymentTypes() {
   const q = await db.query(
@@ -61,13 +164,14 @@ export async function createInvoice(payload) {
       ? requestedAmount
       : configuredAmount;
 
-  const requestedPortalCharge = Number(rawPortalChargeOverride);
-  const portal_charge =
-    Number.isFinite(requestedPortalCharge) && requestedPortalCharge >= 0
-      ? requestedPortalCharge
-      : Number(pt.portal_charge || 0);
-
-  let sessionId=Number(requestedSessionId)||0;if(!sessionId){const [[current]]=await db.query(`SELECT id FROM sessions WHERE is_current=1 ORDER BY id DESC LIMIT 1`);sessionId=Number(current?.id)||null;}
+  let sessionId = Number(requestedSessionId) || (await currentSessionId());
+  const chargeResolution = await resolvePortalChargeOnce({
+    paymentType: pt,
+    payeeId: payee_id,
+    sessionId,
+    requestedCharge: rawPortalChargeOverride,
+  });
+  const portal_charge = chargeResolution.portalCharge;
   const [ins] = await db.query(
     `INSERT INTO payment_invoices
       (order_id, payment_type_id, session_id, payee_id, payee_fullname, payee_email, payee_phone,

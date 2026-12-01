@@ -268,6 +268,9 @@ const PREFILL = (typeof prefill !== 'undefined' && prefill) ? prefill : null;
         <svg class="icon" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l4 8H8l4-8zm-4 10h8l4 8H4l4-8z"/></svg>
         <input id="portal_charge" type="number" placeholder="Portal Charge (₦)" readonly>
       </div>
+      <div id="portalChargeNote" class="muted" style="display:none;margin:-8px 0 14px 44px;color:#237a3b;">
+        Portal charge already paid for this session; it will not be charged again.
+      </div>
 
       <div class="field">
         <label for="paymentMethod" class="field-label">Payment Method</label>
@@ -359,6 +362,7 @@ const PREFILL = (typeof prefill !== 'undefined' && prefill) ? prefill : null;
   const elType = $('#payment_type_id');
   const elAmount = $('#amount');
   const elCharge = $('#portal_charge');
+  const portalChargeNote = $('#portalChargeNote');
   const elPurpose = $('#purpose');
   const elMethod = $('#paymentMethod');
   const btnText = $('#payBtnText');
@@ -404,6 +408,7 @@ const PREFILL = (typeof prefill !== 'undefined' && prefill) ? prefill : null;
 
     if (!keepAmount) elAmount.value = pt.amount ?? '';
     elCharge.value = pt.portal_charge ?? '';
+    portalChargeNote.style.display = pt.portal_charge_already_paid ? 'block' : 'none';
 
     if ((pt.purpose || '').trim() && (!keepPurpose || !elPurpose.value.trim())) {
       elPurpose.value = pt.purpose;
@@ -434,6 +439,7 @@ async function applyPrefill(){
   if (typeof PREFILL.portal_charge !== 'undefined' && PREFILL.portal_charge !== null && PREFILL.portal_charge !== '') {
     elCharge.value = PREFILL.portal_charge;
   }
+  portalChargeNote.style.display = PREFILL.portal_charge_already_paid ? 'block' : 'none';
 
   if (PREFILL.purpose) elPurpose.value = PREFILL.purpose;
   if (PREFILL.payee_id && elPayeeId) elPayeeId.value = PREFILL.payee_id;
