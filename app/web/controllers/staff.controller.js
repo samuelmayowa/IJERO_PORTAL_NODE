@@ -1,6 +1,10 @@
 // app/web/controllers/staff.controller.js
 import { pool } from '../../core/db.js';
 import bcrypt from 'bcryptjs';
+import {
+  canManageProtectedPassword,
+  protectedRoleSql,
+} from '../../core/password-policy.js';
 
 /* -------------------- Dashboard -------------------- */
 export const transcriptsMenu = (_req, res) => res.render('pages/staff-transcripts');
@@ -591,6 +595,13 @@ export async function listUsersForPasswordReset(req, res) {
       params.push(`%${name}%`, `%${name}%`);
     }
 
+    if (!canManageProtectedPassword(req.user || req.session?.user || req.session?.staff)) {
+      filters.push(`NOT EXISTS (
+        SELECT 1 FROM user_roles pur
+        JOIN roles pr ON pr.id=pur.role_id
+        WHERE pur.user_id=s.id AND ${protectedRoleSql('pr')}
+      )`);
+    }
     const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
 
     const dataSql = `
@@ -634,6 +645,14 @@ export async function resetPasswordToCollege1(req, res) {
     const id = Number(req.params.id || 0);
     if (!id) return res.status(400).json({ success: false, message: 'Missing id' });
 
+    if (!canManageProtectedPassword(req.user || req.session?.user || req.session?.staff)) {
+      const [[target]] = await pool.query(`SELECT EXISTS(
+        SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id
+        WHERE ur.user_id=? AND ${protectedRoleSql('r')}
+      ) AS protected_target`, [id]);
+      if (target?.protected_target) return res.status(403).json({ success: false, message: 'ICT support cannot reset privileged staff passwords.' });
+    }
+
     const hash = await bcrypt.hash('College1', 10);
     await pool.query('UPDATE staff SET password_hash=? WHERE id=? LIMIT 1', [hash, id]);
 
@@ -649,6 +668,14 @@ export async function changePasswordByAdmin(req, res) {
     const { staff_id, password } = req.body || {};
     if (!staff_id || !password)
       return res.status(400).json({ success: false, message: 'Missing fields' });
+
+    if (!canManageProtectedPassword(req.user || req.session?.user || req.session?.staff)) {
+      const [[target]] = await pool.query(`SELECT EXISTS(
+        SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id
+        WHERE ur.user_id=? AND ${protectedRoleSql('r')}
+      ) AS protected_target`, [Number(staff_id)]);
+      if (target?.protected_target) return res.status(403).json({ success: false, message: 'ICT support cannot change privileged staff passwords.' });
+    }
 
     const hash = await bcrypt.hash(String(password), 10);
     await pool.query('UPDATE staff SET password_hash=? WHERE id=? LIMIT 1', [
