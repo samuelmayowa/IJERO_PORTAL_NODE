@@ -303,7 +303,7 @@ const UAT_MODE = (typeof uatMode !== 'undefined') ? !!uatMode : false;
                       : '' %>
                     <%= CREDO_ENABLED ? '' : 'disabled' %>
                   >
-                    Pay with CREDO<%= CREDO_ENABLED ? '' : ' (UAT approved accounts only)' %>
+                    Pay with CREDO
                   </option>
                 <% } %>
 
@@ -317,12 +317,6 @@ const UAT_MODE = (typeof uatMode !== 'undefined') ? !!uatMode : false;
                   Pay at Bank Branch
                 </option>
               </select>
-
-              <% if (!CREDO_ENABLED) { %>
-                <div class="alert-warning" style="margin-top:8px;">
-                  Pay with CREDO is currently restricted to approved UAT test accounts.
-                </div>
-              <% } %>
 
         <% if (FAKE) { %>
           <div class="alert-warning">
@@ -418,7 +412,7 @@ const UAT_MODE = (typeof uatMode !== 'undefined') ? !!uatMode : false;
     if (enabled) {
       credoOption.textContent = 'Pay with CREDO';
     } else {
-      credoOption.textContent = 'Pay with CREDO (UAT approved accounts only)';
+      credoOption.textContent = 'Pay with CREDO';
     }
   }
 
