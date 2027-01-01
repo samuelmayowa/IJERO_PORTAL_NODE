@@ -140,21 +140,27 @@ function normalizeGateway(value) {
   return "BANK";
 }
 
-function canUseCredo(req) {
+function canUseCredo(req, emailOverride = "") {
   const publicUser = req.session?.publicUser || null;
   const role = String(publicUser?.role || "")
     .trim()
     .toLowerCase();
-  if (!["applicant", "student"].includes(role)) return false;
 
   const candidates = [
     publicUser?.email,
     publicUser?.username,
     publicUser?.email_address,
+    emailOverride,
   ]
     .map((value) => String(value || "").trim().toLowerCase())
     .filter(Boolean);
-  return candidates.some((email) => CREDO_UAT_ALLOWED_EMAILS.has(email));
+  const approvedEmail = candidates.some((email) =>
+    CREDO_UAT_ALLOWED_EMAILS.has(email),
+  );
+  if (!approvedEmail) return false;
+
+  return ["applicant", "student"].includes(role) ||
+    req.path === "/payment/payment-uat";
 }
 
 function publicPaymentBaseUrl(req) {
@@ -960,7 +966,7 @@ export async function createInvoice(req, res, next) {
     const gateway = normalizeGateway(body.gateway || body.method || "BANK");
     const method = gateway === "BANK" ? "BANK" : "ONLINE";
 
-    if (gateway === "CREDO" && !canUseCredo(req)) {
+    if (gateway === "CREDO" && !canUseCredo(req, body.payee_email)) {
       const message =
         "Credo payments are currently restricted to approved UAT test accounts.";
       if (wantsJson(req)) return res.status(403).json({ ok: false, error: message });

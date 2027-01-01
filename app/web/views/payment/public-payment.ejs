@@ -6,6 +6,7 @@ const CSRF = (typeof csrfToken !== 'undefined') ? csrfToken : '';
 const MESSAGES = (typeof messages !== 'undefined' && messages) ? messages : {};
 const PREFILL = (typeof prefill !== 'undefined' && prefill) ? prefill : null;
 const CREDO_ENABLED = (typeof credoEnabled !== 'undefined') ? !!credoEnabled : false;
+const UAT_MODE = (typeof uatMode !== 'undefined') ? !!uatMode : false;
 %>
 
 <style>
@@ -395,6 +396,31 @@ const CREDO_ENABLED = (typeof credoEnabled !== 'undefined') ? !!credoEnabled : f
 
   const csrf = form.getAttribute('data-csrf') || '';
   const PREFILL = <%- JSON.stringify(PREFILL || null) %>;
+  const UAT_MODE = <%= UAT_MODE ? 'true' : 'false' %>;
+  const CREDO_SESSION_ENABLED = <%= CREDO_ENABLED ? 'true' : 'false' %>;
+  const CREDO_UAT_EMAILS = new Set([
+    'darasimi@gmail.com',
+    'moyingbenga@gmail.com',
+    'temmybim@gmail.com',
+    'blessingp@gmail.com'
+  ]);
+  const credoOption = elMethod?.querySelector('option[value="CREDO"]');
+
+  function updateCredoAvailability(){
+    if (!credoOption) return;
+    const enteredEmail = String(elPayeeEmail?.value || '').trim().toLowerCase();
+    const enabled = CREDO_SESSION_ENABLED ||
+      (UAT_MODE && CREDO_UAT_EMAILS.has(enteredEmail));
+    credoOption.disabled = !enabled;
+    if (!enabled && String(elMethod.value).toUpperCase() === 'CREDO') {
+      elMethod.value = 'REMITA';
+    }
+    if (enabled) {
+      credoOption.textContent = 'Pay with CREDO';
+    } else {
+      credoOption.textContent = 'Pay with CREDO (UAT approved accounts only)';
+    }
+  }
 
   function syncMethodUI(){
     const m = String(elMethod?.value || 'BANK').toUpperCase();
@@ -410,6 +436,9 @@ const CREDO_ENABLED = (typeof credoEnabled !== 'undefined') ? !!credoEnabled : f
     }
   }
   elMethod?.addEventListener('change', syncMethodUI);
+  elPayeeEmail?.addEventListener('input', updateCredoAvailability);
+  elPayeeEmail?.addEventListener('change', updateCredoAvailability);
+  updateCredoAvailability();
   syncMethodUI();
 
   async function loadPaymentType(id, opts = {}) {
