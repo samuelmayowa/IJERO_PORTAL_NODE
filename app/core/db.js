@@ -2,7 +2,7 @@
 // MySQL pool (both named and default export so all imports work)
 
 import mysql from 'mysql2/promise';
-import 'dotenv/config';
+import './env.js';
 
 // Store no data differently; only interpret and compare portal dates in WAT.
 // Nigeria remains UTC+1 throughout the year (no daylight-saving changes).

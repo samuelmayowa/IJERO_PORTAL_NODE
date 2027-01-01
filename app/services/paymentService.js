@@ -113,12 +113,14 @@ export async function resolvePortalChargeOnce({
 }
 
 // --- PUBLIC PAYMENT TYPES (for the public form) ---
-export async function listActivePaymentTypes() {
+export async function listActivePaymentTypes({ includeScoped = false } = {}) {
   const q = await db.query(
     `SELECT id, name, purpose, amount, portal_charge, scope, is_active
      FROM payment_types
      WHERE is_active = 1
-       AND UPPER(COALESCE(scope, 'GENERAL')) = 'GENERAL'
+       AND ${includeScoped
+         ? "UPPER(COALESCE(scope, 'GENERAL')) IN ('GENERAL', 'BOTH')"
+         : "UPPER(COALESCE(scope, 'GENERAL')) = 'GENERAL'"}
      ORDER BY name ASC`,
   );
   return toRows(q);
@@ -146,6 +148,7 @@ export async function createInvoice(payload) {
     amount: rawAmount,
     portal_charge_override: rawPortalChargeOverride,
     method,
+    payment_gateway,
     session_id: requestedSessionId,
   } = payload;
 
@@ -172,8 +175,8 @@ export async function createInvoice(payload) {
   const [ins] = await db.query(
     `INSERT INTO payment_invoices
       (order_id, payment_type_id, session_id, payee_id, payee_fullname, payee_email, payee_phone,
-       purpose, amount, portal_charge, method, status)
-     VALUES (?,?,?,?,?,?,?,?,?,?, ?, 'PENDING')`,
+       purpose, amount, portal_charge, method, payment_gateway, status)
+     VALUES (?,?,?,?,?,?,?,?,?,?, ?, ?, 'PENDING')`,
     [
       order_id,
       payment_type_id,
@@ -186,6 +189,9 @@ export async function createInvoice(payload) {
       amount,
       portal_charge,
       method === "BANK" ? "BANK" : "ONLINE",
+      String(payment_gateway || (method === "BANK" ? "BANK" : "REMITA"))
+        .trim()
+        .toUpperCase(),
     ],
   );
 
@@ -197,6 +203,23 @@ export async function attachRRR(order_id, rrr) {
     rrr,
     order_id,
   ]);
+}
+
+export async function attachGatewayPayment(
+  order_id,
+  { gateway, reference, authorizationUrl } = {},
+) {
+  await db.query(
+    `UPDATE payment_invoices
+        SET payment_gateway = ?, gateway_reference = ?, gateway_authorization_url = ?
+      WHERE order_id = ? LIMIT 1`,
+    [
+      String(gateway || "").trim().toUpperCase() || null,
+      String(reference || "").trim() || null,
+      String(authorizationUrl || "").trim() || null,
+      order_id,
+    ],
+  );
 }
 
 export async function findInvoiceByOrder(order_id) {

@@ -42,7 +42,7 @@ const CSRF = (typeof csrfToken !== 'undefined') ? csrfToken : '';
     <div class="card-head">
       <img src="/public/img/logo.png" class="logo" alt="College logo">
       <div class="title">Reprint / Validate RRR</div>
-      <div class="muted">Enter your Order ID (or the Order ID tied to your RRR).</div>
+      <div class="muted">Enter your Order ID, Remita RRR, or Credo transaction reference.</div>
     </div>
 
     <div class="card-body">
@@ -52,7 +52,7 @@ const CSRF = (typeof csrfToken !== 'undefined') ? csrfToken : '';
           type="text"
           name="rrr"
           class="form-control"
-          placeholder="Supply your RRR Number"
+          placeholder="Order ID, RRR, or Credo reference"
           value="<%= prefillRrr || '' %>"
           required
         >

@@ -1,6 +1,7 @@
 // app/web/controllers/publicPaymentController.js
 import * as svc from "../../services/paymentService.js";
 import * as remita from "../../services/remitaService.js";
+import * as credo from "../../services/credoService.js";
 import PDFDocument from "pdfkit";
 import path from "path";
 import fs from "fs";
@@ -8,6 +9,12 @@ import db from "../../core/db.js";
 import { getResolvedPaymentTypeForStudent } from "../../services/studentPaymentScopeResolver.js";
 
 const ONLINE_ENABLED = true;
+const CREDO_UAT_ALLOWED_EMAILS = new Set([
+  "darasimi@gmail.com",
+  "moyingbenga@gmail.com",
+  "temmybim@gmail.com",
+  "blessingp@gmail.com",
+]);
 
 function resolveStageEnvironmentStid(stage) {
   const mode =
@@ -122,6 +129,89 @@ function wantsJson(req) {
     (req.headers["accept"] || "").includes("application/json") ||
     req.query.ajax === "1"
   );
+}
+
+function normalizeGateway(value) {
+  const gateway = String(value || "")
+    .trim()
+    .toUpperCase();
+  if (gateway === "CREDO") return "CREDO";
+  if (gateway === "REMITA" || gateway === "ONLINE") return "REMITA";
+  return "BANK";
+}
+
+function canUseCredo(req) {
+  const publicUser = req.session?.publicUser || null;
+  const role = String(publicUser?.role || "")
+    .trim()
+    .toLowerCase();
+  if (!["applicant", "student"].includes(role)) return false;
+
+  const candidates = [
+    publicUser?.email,
+    publicUser?.username,
+    publicUser?.email_address,
+  ]
+    .map((value) => String(value || "").trim().toLowerCase())
+    .filter(Boolean);
+  return candidates.some((email) => CREDO_UAT_ALLOWED_EMAILS.has(email));
+}
+
+function publicPaymentBaseUrl(req) {
+  return String(
+    process.env.PAYMENT_UAT_BASE_URL ||
+      `${req.protocol}://${req.get("host")}`,
+  ).replace(/\/+$/, "");
+}
+
+function credoCallbackUrl(req) {
+  return String(
+    process.env.CREDO_CALLBACK_URL ||
+      `${publicPaymentBaseUrl(req)}/payment/credo/callback`,
+  ).trim();
+}
+
+async function startCredoPayment(req, invoice, paymentType) {
+  const total = Number(invoice.amount || 0) + Number(invoice.portal_charge || 0);
+  const totalAmount = Number.isFinite(total) ? total : 0;
+  const payerName =
+    String(invoice.payee_fullname || "").trim() ||
+    String(invoice.payee_id || "").trim() ||
+    "Portal Payer";
+  const payerEmail = String(invoice.payee_email || "").trim() || "no-reply@example.com";
+  const payerPhone = String(invoice.payee_phone || "").trim() || "00000000000";
+  const description = String(
+    invoice.purpose || paymentType?.purpose || paymentType?.name || "Payment",
+  ).trim();
+
+  let reference = String(invoice.gateway_reference || "").trim();
+  let authorizationUrl = String(invoice.gateway_authorization_url || "").trim();
+
+  if (!reference || !authorizationUrl) {
+    const initialized = await credo.initializePayment({
+      reference: invoice.order_id,
+      amount: totalAmount,
+      email: payerEmail,
+      phone: payerPhone,
+      fullName: payerName,
+      description,
+      callbackUrl: credoCallbackUrl(req),
+    });
+    reference = initialized.credoReference;
+    authorizationUrl = initialized.authorizationUrl;
+  }
+
+  await svc.attachGatewayPayment(invoice.order_id, {
+    gateway: "CREDO",
+    reference,
+    authorizationUrl,
+  });
+  await db.query(
+    `UPDATE payment_invoices SET method='ONLINE', payment_gateway='CREDO' WHERE order_id=? LIMIT 1`,
+    [invoice.order_id],
+  );
+
+  return { reference, authorizationUrl };
 }
 
 function drawLogoWatermark(doc) {
@@ -604,7 +694,8 @@ export async function payApplicationAtBank(req, res, next) {
 
 export async function paymentForm(req, res, next) {
   try {
-    const types = await svc.listActivePaymentTypes();
+    const uatMode = req.path === "/payment/payment-uat";
+    const types = await svc.listActivePaymentTypes({ includeScoped: uatMode });
 
     const from = String(req.query.from || "").trim();
     const paymentTypeId = Number(req.query.payment_type_id || 0);
@@ -826,6 +917,9 @@ export async function paymentForm(req, res, next) {
       csrfToken: req.csrfToken?.(),
       FAKE_RRR_ON: false,
       ONLINE_ENABLED,
+      paymentAction: uatMode ? "/payment/payment-uat" : "/payment",
+      uatMode,
+      credoEnabled: canUseCredo(req),
     });
   } catch (e) {
     next(e);
@@ -863,9 +957,15 @@ export async function fetchType(req, res, next) {
 export async function createInvoice(req, res, next) {
   try {
     const body = req.body || {};
-    const method = String(
-      body.method || "BANK",
-    ).toUpperCase();
+    const gateway = normalizeGateway(body.gateway || body.method || "BANK");
+    const method = gateway === "BANK" ? "BANK" : "ONLINE";
+
+    if (gateway === "CREDO" && !canUseCredo(req)) {
+      const message =
+        "Credo payments are currently restricted to approved UAT test accounts.";
+      if (wantsJson(req)) return res.status(403).json({ ok: false, error: message });
+      return res.status(403).send(message);
+    }
 
     const existingOrderId = String(
       body.existing_order_id || "",
@@ -911,6 +1011,20 @@ export async function createInvoice(req, res, next) {
         }
 
         return res.redirect(completedUrl);
+      }
+
+      if (gateway === "CREDO") {
+        const paymentType = await svc.getPaymentType(invoice.payment_type_id);
+        if (!paymentType) throw new Error("Application payment type was not found.");
+        const started = await startCredoPayment(req, invoice, paymentType);
+        if (wantsJson(req)) {
+          return res.json({
+            kind: "redirect",
+            redirectUrl: started.authorizationUrl,
+            order_id: invoice.order_id,
+          });
+        }
+        return res.redirect(started.authorizationUrl);
       }
 
       let rrr = String(invoice.rrr || "")
@@ -1027,6 +1141,10 @@ export async function createInvoice(req, res, next) {
           invoice.id,
         ],
       );
+      await db.query(
+        `UPDATE payment_invoices SET payment_gateway='REMITA' WHERE id=?`,
+        [invoice.id],
+      );
 
       if (method === "ONLINE") {
         const forwardUrl =
@@ -1081,7 +1199,27 @@ export async function createInvoice(req, res, next) {
       amount: body.amount,
       portal_charge_override: body.portal_charge,
       method,
+      payment_gateway: gateway,
     });
+
+    if (gateway === "CREDO") {
+      const started = await startCredoPayment(req, {
+        ...created,
+        payee_id: body.payee_id,
+        payee_fullname: body.payee_fullname,
+        payee_email: body.payee_email,
+        payee_phone: body.payee_phone,
+        purpose: body.purpose,
+      }, created.pt);
+      if (wantsJson(req)) {
+        return res.json({
+          kind: "redirect",
+          redirectUrl: started.authorizationUrl,
+          order_id: created.order_id,
+        });
+      }
+      return res.redirect(started.authorizationUrl);
+    }
 
     const total = Number(created.amount) + Number(created.portal_charge);
     const totalAmount = Number.isFinite(total) ? total : 0;
@@ -1202,38 +1340,54 @@ export async function reprintDownload(req, res, next) {
       `SELECT inv.*, pt.name AS payment_type_name, pt.purpose AS payment_type_purpose
          FROM payment_invoices inv
          JOIN payment_types pt ON pt.id=inv.payment_type_id
-        WHERE inv.order_id=? OR inv.rrr=? LIMIT 1`,
-      [ref, ref],
+        WHERE inv.order_id=? OR inv.rrr=? OR inv.gateway_reference=? LIMIT 1`,
+      [ref, ref, ref],
     );
     let inv = rows?.[0];
     if (!inv) throw new Error("Invoice/Receipt not found");
 
     if (inv.status !== "PAID") {
       try {
-        const status = inv.rrr
-          ? await remita.verifyByRRR(String(inv.rrr))
-          : await remita.verifyByOrderId(String(inv.order_id));
-
-        const code = (
-          status?.status ||
-          status?.responseCode ||
-          status?.message ||
-          status?.statuscode ||
-          ""
-        ).toString();
-        const msg = (
+        const isCredo = String(inv.payment_gateway || "").toUpperCase() === "CREDO";
+        const status = isCredo
+          ? await credo.verifyTransaction(String(inv.gateway_reference))
+          : inv.rrr
+            ? await remita.verifyByRRR(String(inv.rrr))
+            : await remita.verifyByOrderId(String(inv.order_id));
+        const credoData = isCredo ? credo.verificationData(status) : null;
+        const code = isCredo
+          ? String(credoData?.status ?? "")
+          : String(
+              status?.status ||
+                status?.responseCode ||
+                status?.message ||
+                status?.statuscode ||
+                "",
+            );
+        const msg = String(
           status?.statusMessage ||
-          status?.statusmessage ||
-          status?.responseMessage ||
-          ""
-        ).toString();
-        const paid =
-          /(^00$)|(^01$)/.test(code) ||
-          /success|approved/i.test(code) ||
-          /success|approved/i.test(msg);
+            status?.statusmessage ||
+            status?.responseMessage ||
+            "",
+        );
+        const expectedAmount = Math.round(
+          (Number(inv.amount || 0) + Number(inv.portal_charge || 0)) * 100,
+        );
+        const paid = isCredo
+          ? credo.isSuccessful(status) &&
+            Number(credoData?.transAmount) === expectedAmount &&
+            (!credoData?.businessRef || String(credoData.businessRef) === String(inv.order_id))
+          : /(^00$)|(^01$)/.test(code) ||
+            /success|approved/i.test(code) ||
+            /success|approved/i.test(msg);
 
         if (paid) {
-          await svc.markPaid(inv.order_id, { remita: status });
+          await svc.markPaid(
+            inv.order_id,
+            isCredo
+              ? { gateway: "CREDO", credo: status, gateway_reference: inv.gateway_reference }
+              : { remita: status },
+          );
           const [r2] = await db.query(
             `SELECT inv.*, pt.name AS payment_type_name, pt.purpose AS payment_type_purpose
                FROM payment_invoices inv
@@ -1748,6 +1902,123 @@ export async function print(req, res, next) {
       .status(500)
       .set("Content-Type", "text/plain")
       .send("Failed to generate PDF");
+  }
+}
+
+async function renderGatewayResult(req, res, orderId, paid) {
+  const applicationInvoice = await getApplicationInvoiceContext(String(orderId));
+
+  if (paid && applicationInvoice) {
+    const applicationReceiptUrl =
+      `/payment/print/${encodeURIComponent(orderId)}?type=receipt&dl=0`;
+    const applicationReceiptDownloadUrl =
+      `/payment/print/${encodeURIComponent(orderId)}?type=receipt&dl=1`;
+    const stage = String(applicationInvoice.payment_stage || "").toUpperCase();
+    const isAcceptancePayment = stage === "ACCEPTANCE";
+    const isCompulsoryPayment = stage === "COMPULSORY";
+    const continueUrl = isCompulsoryPayment
+      ? "/applicant/payments/compulsory"
+      : isAcceptancePayment
+        ? "/applicant/payments/acceptance"
+        : `/applicant/applications/${encodeURIComponent(applicationInvoice.application_slug)}/form`;
+
+    return res.render("payment/result", {
+      title: isCompulsoryPayment
+        ? "Compulsory Fee Payment Successful"
+        : isAcceptancePayment
+          ? "Acceptance Fee Payment Successful"
+          : "Application Payment Successful",
+      user: null,
+      allowedModules: new Set(),
+      currentPath: req.path || "",
+      modeTitle: isCompulsoryPayment
+        ? "COMPULSORY FEE PAYMENT SUCCESSFUL"
+        : isAcceptancePayment
+          ? "ACCEPTANCE FEE PAYMENT SUCCESSFUL"
+          : "APPLICATION PAYMENT SUCCESSFUL",
+      viewUrl: applicationReceiptUrl,
+      downloadUrl: applicationReceiptDownloadUrl,
+      backUrl: continueUrl,
+      backLabel: isCompulsoryPayment
+        ? "Back to Compulsory Fee"
+        : isAcceptancePayment
+          ? "Back to Acceptance Fee"
+          : "Continue Application",
+    });
+  }
+
+  const kind = paid ? "receipt" : "invoice";
+  const viewUrl = `/payment/print/${encodeURIComponent(orderId)}?type=${kind}&dl=0`;
+  const downloadUrl = `/payment/print/${encodeURIComponent(orderId)}?type=${kind}&dl=1`;
+  const sessionUser = req.session?.publicUser || null;
+
+  return res.render("payment/result", {
+    title: paid ? "Payment Successful" : "Payment Pending",
+    user: null,
+    allowedModules: new Set(),
+    currentPath: req.path || "",
+    modeTitle: paid ? "PAYMENT SUCCESSFUL" : "PAYMENT PENDING",
+    viewUrl,
+    downloadUrl,
+    backUrl: sessionUser?.role === "student" ? "/student/dashboard" : "/",
+    backLabel: sessionUser?.role === "student" ? "Back to Dashboard" : "Back to Home",
+  });
+}
+
+export async function credoCallback(req, res) {
+  try {
+    const params = { ...(req.query || {}), ...(req.body || {}) };
+    let transRef = String(
+      params.transRef || params.credoReference || params.transactionReference || "",
+    ).trim();
+    let orderId = String(
+      params.orderId || params.orderID || params.businessRef || params.reference || "",
+    ).trim();
+
+    let invoice = null;
+    if (transRef) {
+      const [rows] = await db.query(
+        `SELECT order_id, gateway_reference, amount, portal_charge FROM payment_invoices
+          WHERE payment_gateway='CREDO' AND gateway_reference=? LIMIT 1`,
+        [transRef],
+      );
+      invoice = rows?.[0] || null;
+      orderId = orderId || invoice?.order_id || "";
+    }
+
+    if (!invoice && orderId) {
+      const [rows] = await db.query(
+        `SELECT order_id, gateway_reference, amount, portal_charge FROM payment_invoices WHERE order_id=? LIMIT 1`,
+        [orderId],
+      );
+      invoice = rows?.[0] || null;
+      transRef = transRef || String(invoice?.gateway_reference || "").trim();
+    }
+
+    if (!orderId || !transRef) return res.status(400).send("Missing Credo transaction reference.");
+
+    const status = await credo.verifyTransaction(transRef);
+    const data = credo.verificationData(status);
+    const expectedAmount = invoice
+      ? Math.round((Number(invoice.amount || 0) + Number(invoice.portal_charge || 0)) * 100)
+      : null;
+    const returnedAmount = Number(data?.transAmount);
+    const referenceMatches = !data?.businessRef || String(data.businessRef) === String(orderId);
+    const amountMatches = expectedAmount == null || returnedAmount === expectedAmount;
+    const paid = credo.isSuccessful(status) && referenceMatches && amountMatches;
+
+    if (paid) {
+      await svc.markPaid(String(orderId), {
+        gateway: "CREDO",
+        credo: status,
+        gateway_reference: transRef,
+      });
+    }
+
+    return renderGatewayResult(req, res, orderId, paid);
+  } catch (error) {
+    console.error("[credoCallback]", error);
+    return res.status(500).send("Credo payment verification failed.");
   }
 }
 

@@ -4,6 +4,7 @@
 
 import crypto from 'crypto';
 import fetch from 'node-fetch';
+import '../core/env.js';
 
 const MODE = (process.env.REMITA_MODE || 'test').toLowerCase();
 const CONF = (MODE === 'live')

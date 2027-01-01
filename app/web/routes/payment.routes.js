@@ -8,6 +8,7 @@ import {
   fetchType,
   print,
   remitaCallback,
+  credoCallback,
   forwardToRemita,
   applicationPaymentCheckout,
   payApplicationOnline,
@@ -19,6 +20,8 @@ const r = Router();
 // Public payment & reprint pages
 r.get('/payment', paymentForm);
 r.post('/payment', createInvoice);
+r.get('/payment/payment-uat', paymentForm);
+r.post('/payment/payment-uat', createInvoice);
 r.get('/payment/reprint', reprintForm);
 r.post('/payment/reprint', reprintDownload);
 
@@ -47,6 +50,7 @@ r.get('/payment/print/:orderId', print);
 
 // Remita return URL (must match REMITA_RETURN_URL in .env)
 r.get('/payment/remita/callback', remitaCallback);
+r.get('/payment/credo/callback', credoCallback);
 
 // Forward the user to Remita via auto-POST form
 r.get('/payment/forward/:rrr', forwardToRemita);

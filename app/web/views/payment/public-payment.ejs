@@ -5,6 +5,7 @@ const FAKE = (typeof FAKE_RRR_ON !== 'undefined') ? !!FAKE_RRR_ON : false;
 const CSRF = (typeof csrfToken !== 'undefined') ? csrfToken : '';
 const MESSAGES = (typeof messages !== 'undefined' && messages) ? messages : {};
 const PREFILL = (typeof prefill !== 'undefined' && prefill) ? prefill : null;
+const CREDO_ENABLED = (typeof credoEnabled !== 'undefined') ? !!credoEnabled : false;
 %>
 
 <style>
@@ -202,7 +203,7 @@ const PREFILL = (typeof prefill !== 'undefined' && prefill) ? prefill : null;
 </div>
 
 <section class="payment-bg">
-  <form class="payment-card" id="payForm" method="POST" action="/payment" data-csrf="<%= CSRF %>">
+  <form class="payment-card" id="payForm" method="POST" action="<%= typeof paymentAction !== 'undefined' ? paymentAction : '/payment' %>" data-csrf="<%= CSRF %>">
     <% if (CSRF) { %><input type="hidden" name="_csrf" value="<%= CSRF %>"><% } %>
 
     <% if (
@@ -275,24 +276,33 @@ const PREFILL = (typeof prefill !== 'undefined' && prefill) ? prefill : null;
       <div class="field">
         <label for="paymentMethod" class="field-label">Payment Method</label>
         <svg class="icon" viewBox="0 0 24 24" fill="currentColor"><path d="M2 7h20v10H2zM2 10h20"/></svg>
-        <select id="paymentMethod" name="method">
+        <select id="paymentMethod" name="gateway">
                 <%
                   const initialPaymentMethod =
                     typeof prefill !== 'undefined' &&
                     prefill &&
-                    prefill.method
-                      ? String(prefill.method).toUpperCase()
-                      : 'ONLINE';
+                    prefill.gateway
+                      ? String(prefill.gateway).toUpperCase()
+                      : 'REMITA';
                 %>
 
                 <% if (ONLINE_ENABLED) { %>
                   <option
-                    value="ONLINE"
-                    <%= initialPaymentMethod !== 'BANK'
+                    value="REMITA"
+                    <%= initialPaymentMethod === 'REMITA'
                       ? 'selected'
                       : '' %>
                   >
-                    Pay Online
+                    Pay with REMITA
+                  </option>
+                  <option
+                    value="CREDO"
+                    <%= CREDO_ENABLED && initialPaymentMethod === 'CREDO'
+                      ? 'selected'
+                      : '' %>
+                    <%= CREDO_ENABLED ? '' : 'disabled' %>
+                  >
+                    Pay with CREDO<%= CREDO_ENABLED ? '' : ' (UAT approved accounts only)' %>
                   </option>
                 <% } %>
 
@@ -307,6 +317,12 @@ const PREFILL = (typeof prefill !== 'undefined' && prefill) ? prefill : null;
                 </option>
               </select>
 
+              <% if (!CREDO_ENABLED) { %>
+                <div class="alert-warning" style="margin-top:8px;">
+                  Pay with CREDO is currently restricted to approved UAT test accounts.
+                </div>
+              <% } %>
+
         <% if (FAKE) { %>
           <div class="alert-warning">
             Online payment is temporarily unavailable. Please use <b>Pay at Bank Branch</b>.
@@ -315,7 +331,7 @@ const PREFILL = (typeof prefill !== 'undefined' && prefill) ? prefill : null;
       </div>
 
       <div class="alert-info" id="methodNote">
-        <b>Note:</b> Selecting “Pay at Bank Branch” will generate an RRR and a PDF invoice immediately.
+        <b>Note:</b> Choose REMITA or CREDO for online payment. Bank Branch generates a Remita RRR invoice immediately.
       </div>
     </div>
 
@@ -382,9 +398,12 @@ const PREFILL = (typeof prefill !== 'undefined' && prefill) ? prefill : null;
 
   function syncMethodUI(){
     const m = String(elMethod?.value || 'BANK').toUpperCase();
-    if (m === 'ONLINE') {
+    if (m === 'REMITA') {
       btnText.textContent = 'PAY NOW';
-      methodNote.innerHTML = '<b>Note:</b> Selecting “Pay Online” will generate an RRR and open Remita payment immediately.';
+      methodNote.innerHTML = '<b>Note:</b> Selecting “Pay with REMITA” will generate an RRR and open Remita payment immediately.';
+    } else if (m === 'CREDO') {
+      btnText.textContent = 'PAY WITH CREDO';
+      methodNote.innerHTML = '<b>Note:</b> Selecting “Pay with CREDO” will open Credo secure checkout. Your payment status will be verified on the server.';
     } else {
       btnText.textContent = 'Generate Invoice(RRR) Now';
       methodNote.innerHTML = '<b>Note:</b> Selecting “Pay at Bank Branch” will generate an RRR and a PDF invoice immediately.';
